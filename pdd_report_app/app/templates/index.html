@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>拼多多商品推广自动分析</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <h1>拼多多商品推广自动分析</h1>
+      <p>管理多时段截图文件夹、模型、飞书发送和运行记录。</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="toolbar">
+      <button id="refreshBtn">刷新</button>
+      <span id="health" class="muted">正在连接...</span>
+    </section>
+    <div id="notice" class="notice" hidden></div>
+
+    <section class="grid two">
+      <div class="panel">
+        <h2>时段 / 文件夹</h2>
+        <form id="slotForm" class="form-grid">
+          <input name="name" placeholder="名称，如 10.30" required>
+          <input name="folder_path" placeholder="文件夹路径，可留空自动创建">
+          <input name="run_time" placeholder="HH:MM 或 HH.MM" required>
+          <label><input type="checkbox" name="enabled" checked> 启用</label>
+          <button type="submit">新增时段</button>
+        </form>
+        <div id="slots"></div>
+      </div>
+
+      <div class="panel">
+        <h2>模型配置</h2>
+        <form id="modelForm" class="form-grid">
+          <input name="name" placeholder="配置名" value="默认多模态模型" required>
+          <input name="base_url" placeholder="Base URL" value="https://api.openai.com/v1" required>
+          <input name="model" placeholder="模型名" value="gpt-4.1" required>
+          <input name="api_key_env" placeholder="API Key 环境变量名或直接值" value="OPENAI_API_KEY" required>
+          <input name="timeout_seconds" placeholder="超时秒数" value="120" required>
+          <label><input type="checkbox" name="enabled"> 启用为当前模型</label>
+          <button type="submit">保存模型</button>
+        </form>
+        <div id="models"></div>
+      </div>
+    </section>
+
+    <section class="grid two">
+      <div class="panel">
+        <h2>飞书配置</h2>
+        <form id="feishuForm" class="form-grid">
+          <input name="name" placeholder="配置名" value="默认飞书群" required>
+          <input name="app_id_env" placeholder="App ID 环境变量名或直接值" value="FEISHU_APP_ID" required>
+          <input name="app_secret_env" placeholder="App Secret 环境变量名或直接值" value="FEISHU_APP_SECRET" required>
+          <input name="chat_id" placeholder="群 chat_id" required>
+          <label><input type="checkbox" name="enabled"> 启用为发送目标</label>
+          <button type="submit">保存飞书</button>
+        </form>
+        <div id="feishu"></div>
+      </div>
+
+      <div class="panel">
+        <h2>报告位置</h2>
+        <p class="muted">每个时段生成独立报告，latest 下同名覆盖，日期目录保留历史。</p>
+        <div id="reportLinks"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>运行记录</h2>
+      <div id="runs"></div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    async function request(path, options = {}) {
+      const res = await fetch(path, {
+        headers: {'Content-Type': 'application/json'},
+        ...options
+      });
+      if (!res.ok) {
+        let message = await res.text();
+        try {
+          const body = JSON.parse(message);
+          if (Array.isArray(body.detail)) {
+            message = body.detail.map(item => item.msg || JSON.stringify(item)).join('\n');
+          } else if (body.detail) {
+            message = body.detail;
+          }
+        } catch (_) {}
+        throw new Error(message);
+      }
+      return await res.json();
+    }
+
+    function boolText(v) { return v ? '启用' : '停用'; }
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function showNotice(message, kind = 'info') {
+      const el = $('notice');
+      el.textContent = message;
+      el.className = `notice ${kind}`;
+      el.hidden = false;
+      window.clearTimeout(showNotice.timer);
+      showNotice.timer = window.setTimeout(() => { el.hidden = true; }, 5000);
+    }
+
+    async function loadAll() {
+      const [health, slots, models, feishu, runs] = await Promise.all([
+        request('/api/health'),
+        request('/api/slots'),
+        request('/api/model-profiles'),
+        request('/api/feishu-targets'),
+        request('/api/runs')
+      ]);
+      $('health').textContent = `已连接，根目录：${health.root}`;
+      renderSlots(slots);
+      renderModels(models);
+      renderFeishu(feishu);
+      renderRuns(runs);
+      renderReportLinks(slots);
+    }
+
+    function renderSlots(slots) {
+      $('slots').innerHTML = slots.map(slot => `
+        <div class="item">
+          <form class="slot-edit" onsubmit="saveSlot(event, ${slot.id})">
+            <label>名称<input name="name" value="${escapeHtml(slot.name)}" required></label>
+            <label>文件夹<input name="folder_path" value="${escapeHtml(slot.folder_path)}" required></label>
+            <label>运行时间<input name="run_time" value="${escapeHtml(slot.run_time)}" placeholder="HH:MM 或 HH.MM" required></label>
+            <label class="check"><input type="checkbox" name="enabled" ${slot.enabled ? 'checked' : ''}> 启用</label>
+            <div class="row">
+              <span class="pill">${boolText(slot.enabled)}</span>
+              <button type="submit">保存</button>
+              <button type="button" onclick="runSlot(${slot.id})">手动运行</button>
+            </div>
+          </form>
+        </div>
+      `).join('');
+    }
+
+    function renderModels(models) {
+      $('models').innerHTML = models.map(model => `
+        <div class="item">
+          <div><strong>${escapeHtml(model.name)}</strong> <span class="pill">${boolText(model.enabled)}</span></div>
+          <div class="muted">${escapeHtml(model.base_url)} / ${escapeHtml(model.model)}</div>
+          <div class="muted">Key：${escapeHtml(model.api_key_display || model.api_key_env)}</div>
+          <div class="row"><button onclick="testModel(${model.id})">测试模型</button></div>
+        </div>
+      `).join('');
+    }
+
+    function renderFeishu(items) {
+      $('feishu').innerHTML = items.map(item => `
+        <div class="item">
+          <div><strong>${escapeHtml(item.name)}</strong> <span class="pill">${boolText(item.enabled)}</span></div>
+          <div class="muted">App ID：${escapeHtml(item.app_id_display || item.app_id_env)} / Secret：${escapeHtml(item.app_secret_display || item.app_secret_env)}</div>
+          <div class="muted">chat_id：${escapeHtml(item.chat_id)}</div>
+          <div class="row"><button onclick="testFeishu(${item.id})">测试发送</button></div>
+        </div>
+      `).join('');
+    }
+
+    function renderReportLinks(slots) {
+      $('reportLinks').innerHTML = slots.map(slot => {
+        const base = `/reports/${encodeURIComponent(slot.name)}/latest`;
+        return `
+          <div class="item">
+            <strong>${escapeHtml(slot.name)}</strong>
+            <div class="row">
+              <a href="${base}/拼多多商品推广深度分析报告.html" target="_blank">深度报告</a>
+              <a href="${base}/拼多多商品推广总结报告.html" target="_blank">总结报告</a>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderRuns(runs) {
+      $('runs').innerHTML = `
+        <table>
+          <thead><tr><th>ID</th><th>时段</th><th>状态</th><th>开始</th><th>结束</th><th>消息</th></tr></thead>
+          <tbody>${runs.map(run => `
+            <tr>
+              <td>${run.id}</td>
+              <td>${escapeHtml(run.slot_name)}</td>
+              <td><span class="status ${escapeHtml(run.status)}">${escapeHtml(run.status)}</span></td>
+              <td>${escapeHtml(run.started_at)}</td>
+              <td>${escapeHtml(run.finished_at || '-')}</td>
+              <td>${escapeHtml(run.message || '')}</td>
+            </tr>
+          `).join('')}</tbody>
+        </table>
+      `;
+    }
+
+    async function runSlot(id) {
+      await request(`/api/slots/${id}/run`, {method: 'POST'});
+      showNotice('已加入后台运行队列。请稍后刷新运行记录。', 'success');
+      setTimeout(loadAll, 1500);
+    }
+
+    async function saveSlot(event, id) {
+      event.preventDefault();
+      const fd = new FormData(event.target);
+      try {
+        await request(`/api/slots/${id}`, {method: 'PATCH', body: JSON.stringify({
+          name: fd.get('name'),
+          folder_path: fd.get('folder_path'),
+          run_time: fd.get('run_time'),
+          enabled: fd.get('enabled') === 'on'
+        })});
+        showNotice('时段配置已保存，调度时间已刷新。', 'success');
+        await loadAll();
+      } catch (err) {
+        showNotice('保存失败：' + err.message, 'error');
+      }
+    }
+
+    async function testFeishu(id) {
+      await request(`/api/feishu-targets/${id}/test`, {method: 'POST'});
+      showNotice('飞书测试消息已发送。', 'success');
+    }
+
+    async function testModel(id) {
+      const result = await request(`/api/model-profiles/${id}/test`, {method: 'POST'});
+      const textOk = result.text && result.text.ok ? '文本接口：通过' : '文本接口：失败';
+      const visionOk = result.vision && result.vision.ok ? '图片输入：通过' : `图片输入：失败\n${result.vision ? result.vision.error : ''}`;
+      showNotice(`${textOk}；${visionOk}`, result.vision && result.vision.ok ? 'success' : 'error');
+    }
+
+    $('slotForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const fd = new FormData(event.target);
+      try {
+        await request('/api/slots', {method: 'POST', body: JSON.stringify({
+          name: fd.get('name'),
+          folder_path: fd.get('folder_path') || null,
+          run_time: fd.get('run_time'),
+          enabled: fd.get('enabled') === 'on'
+        })});
+        event.target.reset();
+        showNotice('新增时段成功，文件夹已准备好。', 'success');
+        await loadAll();
+      } catch (err) {
+        showNotice('新增失败：' + err.message, 'error');
+      }
+    });
+
+    $('modelForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const fd = new FormData(event.target);
+      try {
+        await request('/api/model-profiles', {method: 'POST', body: JSON.stringify({
+        name: fd.get('name'),
+        base_url: fd.get('base_url'),
+        model: fd.get('model'),
+        api_key_env: fd.get('api_key_env'),
+        timeout_seconds: Number(fd.get('timeout_seconds') || 120),
+        enabled: fd.get('enabled') === 'on'
+        })});
+        showNotice('模型配置已保存。', 'success');
+        await loadAll();
+      } catch (err) {
+        showNotice('模型保存失败：' + err.message, 'error');
+      }
+    });
+
+    $('feishuForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const fd = new FormData(event.target);
+      try {
+        await request('/api/feishu-targets', {method: 'POST', body: JSON.stringify({
+        name: fd.get('name'),
+        app_id_env: fd.get('app_id_env'),
+        app_secret_env: fd.get('app_secret_env'),
+        chat_id: fd.get('chat_id'),
+        enabled: fd.get('enabled') === 'on'
+        })});
+        showNotice('飞书配置已保存。', 'success');
+        await loadAll();
+      } catch (err) {
+        showNotice('飞书保存失败：' + err.message, 'error');
+      }
+    });
+
+    $('refreshBtn').addEventListener('click', loadAll);
+    loadAll().catch(err => {
+      $('health').textContent = '加载失败：' + err.message;
+    });
+  </script>
+</body>
+</html>

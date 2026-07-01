@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>拼多多商品推广总结报告</title>
+  <style>
+    body{margin:0;background:#f6f8fb;color:#182230;font-family:"Microsoft YaHei","PingFang SC",Arial,sans-serif;line-height:1.6;overflow-x:hidden}
+    .wrap{width:calc(100% - 40px);max-width:980px;margin:0 auto}header{background:#fff;border-bottom:1px solid #d9e1ec;padding:28px 0 22px}main{padding:24px 0 42px}
+    h1{margin:0;font-size:28px;letter-spacing:0}h2{font-size:21px;margin:0 0 14px;letter-spacing:0}h1,h2,h3,p,li{overflow-wrap:anywhere}.sub,.note{color:#667085;font-size:13px}.headline{border-left:5px solid #2563eb;background:#eef5ff;border-radius:8px;padding:15px 16px;font-size:18px;font-weight:800}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.card{background:#fff;border:1px solid #d9e1ec;border-radius:8px;padding:16px}.metric{font-size:26px;font-weight:800}.bad{color:#d92d20}.good{color:#16803c}.warn{color:#b54708}section{margin-top:24px}ol{margin:0;padding-left:20px}li{margin:8px 0}.badge{display:inline-flex;padding:3px 8px;border-radius:8px;font-size:12px;font-weight:700;background:#eef2f6}
+    @media(max-width:820px){.wrap{width:calc(100% - 24px)}h1{font-size:24px}h1,h2,h3,p,li{word-break:break-all}.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <header><div class="wrap">
+    <h1>拼多多商品推广总结报告</h1>
+    <p class="sub">时段：{{ slot.name }}；当前：{{ current.captured_at or '-' }}；基于深度报告自动生成。</p>
+  </div></header>
+  <main class="wrap">
+    <section><div class="headline">一句话结论：{{ analysis.one_liner }}</div></section>
+    <section>
+      <h2>关键指标</h2>
+      <div class="grid">
+        <div class="card"><div class="sub">成交金额变化</div><div class="metric {{ 'bad' if (analysis.derived.amount_pct or 0) < 0 else 'good' }}">{{ analysis.derived.amount_pct|pct }}</div></div>
+        <div class="card"><div class="sub">订单变化</div><div class="metric {{ 'bad' if (analysis.derived.orders_pct or 0) < 0 else 'good' }}">{{ analysis.derived.orders_pct|pct }}</div></div>
+        <div class="card"><div class="sub">当前单均成交</div><div class="metric">{{ analysis.derived.avg_order_current|money }}</div></div>
+        <div class="card"><div class="sub">单均变化</div><div class="metric {{ 'bad' if (analysis.derived.avg_order_pct or 0) < 0 else 'good' }}">{{ analysis.derived.avg_order_pct|pct }}</div></div>
+      </div>
+    </section>
+    <section>
+      <h2>重点风险商品</h2>
+      <div class="card">
+        <ol>
+        {% for row in analysis.declines[:5] %}
+          <li><strong>{{ row.name }}</strong>（ID: {{ row.id }}）：{{ row.tag }}，{{ row.diagnosis }}</li>
+        {% else %}
+          <li>暂无可见下降商品。</li>
+        {% endfor %}
+        </ol>
+      </div>
+    </section>
+    <section>
+      <h2>增长 / 补位商品</h2>
+      <div class="card">
+        <ol>
+        {% for row in analysis.growth[:5] %}
+          <li><strong>{{ row.name }}</strong>（ID: {{ row.id }}）：{{ row.tag }}，{{ row.diagnosis }}</li>
+        {% else %}
+          <li>暂无可见增长商品。</li>
+        {% endfor %}
+        </ol>
+      </div>
+    </section>
+    <section>
+      <h2>今天优先动作</h2>
+      <div class="card">
+        <ol>
+          <li>先处理下降金额最大的商品，检查库存、券价、入口位、详情页和竞品价格。</li>
+          <li>对访客增长但成交下降的商品，优先优化转化承接。</li>
+          <li>对增长和新进可见样本商品，小预算放量，连续出单后再扩大。</li>
+          <li>如果订单增长但成交金额下降，重点恢复高客单 SKU 和组合成交。</li>
+        </ol>
+      </div>
+    </section>
+    <section>
+      <h2>数据口径</h2>
+      <div class="card note">{{ source_note }}</div>
+    </section>
+  </main>
+</body>
+</html>
+

@@ -1,0 +1,25 @@
+# Runtime data
+pdd_report_app/data/
+reports/
+archive/
+
+# Screenshot slot folders (runtime I/O)
+10.30/
+16.00/
+23.45/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store
+Desktop.ini
