@@ -1,0 +1,32 @@
+# Local runtime state
+pdd_report_app/data/
+pdd_report_app/.pytest_cache/
+**/__pycache__/
+*.py[cod]
+
+# Local environment and secrets
+.env
+.env.*
+*.key
+*.pem
+
+# Business data, screenshots, generated reports
+10.30/
+16.00/
+23.45/
+archive/
+reports/
+往前数据/
+*.jpeg
+*.jpg
+*.png
+*.webp
+*.bmp
+拼多多商品推广深度分析报告.html
+拼多多商品推广总结报告.html
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+

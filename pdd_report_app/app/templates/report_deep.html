@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>拼多多商品推广深度分析报告</title>
+  <style>
+    body{margin:0;background:#f6f8fb;color:#182230;font-family:"Microsoft YaHei","PingFang SC",Arial,sans-serif;line-height:1.58;overflow-x:hidden}
+    .wrap{width:calc(100% - 40px);max-width:1180px;margin:0 auto}
+    header{background:#fff;border-bottom:1px solid #d9e1ec;padding:30px 0 24px}
+    main{padding:24px 0 48px} h1{font-size:30px;margin:0 0 10px;letter-spacing:0} h2{font-size:22px;margin:0 0 14px;letter-spacing:0} h3{font-size:16px;margin:0 0 8px}
+    h1,h2,h3,p,li{overflow-wrap:anywhere} section{margin-top:26px}
+    .sub,.note{color:#667085;font-size:13px}.grid{display:grid;gap:14px}.kpis{grid-template-columns:repeat(4,minmax(0,1fr))}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .card{background:#fff;border:1px solid #d9e1ec;border-radius:8px;padding:16px}.metric{font-size:26px;font-weight:800;line-height:1.2}.bad{color:#d92d20}.good{color:#16803c}.warn{color:#b54708}
+    .headline{border-left:5px solid #2563eb;background:#eef5ff;border-radius:8px;padding:15px 16px;font-weight:800}
+    .table-wrap{overflow-x:auto;border:1px solid #d9e1ec;border-radius:8px;background:#fff} table{width:100%;min-width:860px;border-collapse:collapse} th,td{padding:10px 12px;border-bottom:1px solid #d9e1ec;font-size:13px;text-align:left;vertical-align:top} th{background:#f2f5f9} td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums} tr:last-child td{border-bottom:0}
+    .badge{display:inline-flex;padding:3px 8px;border-radius:8px;font-size:12px;font-weight:700;background:#eef2f6;color:#344054}
+    @media(max-width:820px){.wrap{width:calc(100% - 24px)}h1{font-size:24px}h1,h2,h3,p,li{word-break:break-all}.kpis,.cards{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <header><div class="wrap">
+    <h1>拼多多商品推广深度分析报告</h1>
+    <p class="sub">时段：{{ slot.name }}；当前：{{ current.captured_at or '-' }}；基准：{{ baseline.captured_at if baseline else '暂无历史基准' }}</p>
+    <p class="sub">{{ source_note }}</p>
+  </div></header>
+  <main class="wrap">
+    <section><div class="headline">{{ analysis.one_liner }}</div></section>
+    <section>
+      <div class="grid kpis">
+        <div class="card"><div class="sub">成交金额变化</div><div class="metric {{ 'bad' if (analysis.derived.amount_pct or 0) < 0 else 'good' }}">{{ analysis.derived.amount_pct|pct }}</div></div>
+        <div class="card"><div class="sub">订单变化</div><div class="metric {{ 'bad' if (analysis.derived.orders_pct or 0) < 0 else 'good' }}">{{ analysis.derived.orders_pct|pct }}</div></div>
+        <div class="card"><div class="sub">当前单均成交</div><div class="metric">{{ analysis.derived.avg_order_current|money }}</div></div>
+        <div class="card"><div class="sub">单均成交变化</div><div class="metric {{ 'bad' if (analysis.derived.avg_order_pct or 0) < 0 else 'good' }}">{{ analysis.derived.avg_order_pct|pct }}</div></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>商品概况对比</h2>
+      <div class="table-wrap"><table><thead><tr><th>指标</th><th class="num">基准</th><th class="num">当前</th><th class="num">差值</th><th class="num">变化率</th></tr></thead><tbody>
+      {% for row in analysis.overview_rows %}
+        <tr><td>{{ row.label }}</td><td class="num">{{ row.baseline_display }}</td><td class="num">{{ row.current_display }}</td><td class="num {{ 'bad' if row.direction == 'down' else 'good' if row.direction == 'up' else '' }}">{{ row.diff_display }}</td><td class="num">{{ row.pct_display }}</td></tr>
+      {% endfor %}
+      </tbody></table></div>
+    </section>
+
+    <section>
+      <h2>推广数据对比</h2>
+      <div class="table-wrap"><table><thead><tr><th>指标</th><th class="num">基准</th><th class="num">当前</th><th class="num">差值</th><th class="num">变化率</th></tr></thead><tbody>
+      {% for row in analysis.promo_rows %}
+        <tr><td>{{ row.label }}</td><td class="num">{{ row.baseline_display }}</td><td class="num">{{ row.current_display }}</td><td class="num {{ 'bad' if row.direction == 'down' else 'good' if row.direction == 'up' else '' }}">{{ row.diff_display }}</td><td class="num">{{ row.pct_display }}</td></tr>
+      {% endfor %}
+      </tbody></table></div>
+    </section>
+
+    <section>
+      <h2>重点下降商品</h2>
+      <div class="table-wrap"><table><thead><tr><th>商品</th><th class="num">基准成交</th><th class="num">当前成交</th><th class="num">金额差</th><th>诊断</th></tr></thead><tbody>
+      {% for row in analysis.declines %}
+        <tr><td>{{ row.name }}<br><span class="sub">ID: {{ row.id }}</span></td><td class="num">{{ row.baseline.amount|money if row.baseline else '-' }}</td><td class="num">{{ row.current.amount|money if row.current else '-' }}</td><td class="num bad">{{ row.amount_diff|money }}</td><td><span class="badge">{{ row.tag }}</span><br>{{ row.diagnosis }}</td></tr>
+      {% else %}
+        <tr><td colspan="5">暂无可见下降商品。</td></tr>
+      {% endfor %}
+      </tbody></table></div>
+    </section>
+
+    <section>
+      <h2>增长 / 补位商品</h2>
+      <div class="table-wrap"><table><thead><tr><th>商品</th><th class="num">基准成交</th><th class="num">当前成交</th><th class="num">金额差</th><th>建议</th></tr></thead><tbody>
+      {% for row in analysis.growth %}
+        <tr><td>{{ row.name }}<br><span class="sub">ID: {{ row.id }}</span></td><td class="num">{{ row.baseline.amount|money if row.baseline else '-' }}</td><td class="num">{{ row.current.amount|money if row.current else '-' }}</td><td class="num good">{{ row.amount_diff|money }}</td><td><span class="badge">{{ row.tag }}</span><br>{{ row.diagnosis }}</td></tr>
+      {% else %}
+        <tr><td colspan="5">暂无可见增长商品。</td></tr>
+      {% endfor %}
+      </tbody></table></div>
+    </section>
+
+    <section>
+      <h2>动作建议</h2>
+      <div class="grid cards">
+        <div class="card"><h3>先查风险款</h3><p>优先处理成交金额下降最多、访客增长但成交下降、以及跌出可见样本的商品。</p></div>
+        <div class="card"><h3>再放量补位款</h3><p>对当前成交增长或新进可见样本的商品小预算观察，连续出单后再扩大。</p></div>
+        <div class="card"><h3>盯客单价</h3><p>如果订单增长但成交金额下降，优先恢复高金额 SKU、套装、满减和关联推荐。</p></div>
+        <div class="card"><h3>保留原始截图</h3><p>程序已保存抽取 JSON 和 metrics.json，必要时可复核模型抽取。</p></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
+

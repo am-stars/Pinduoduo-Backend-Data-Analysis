@@ -1,0 +1,32 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from app.snapshot_detector import build_groups, classify_file, parse_capture_time
+
+
+def test_classify_file_names() -> None:
+    assert classify_file(Path("商品概况2026-7-1-10-30-15.jpeg")) == ("overview", None)
+    assert classify_file(Path("推广数据2026-7-1-10-30-15.jpeg")) == ("promo", None)
+    assert classify_file(Path("商品明细1.2026-7-1-10-30-15.jpeg")) == ("detail", 1)
+    assert classify_file(Path("其他.jpeg")) is None
+
+
+def test_parse_capture_time_formats() -> None:
+    assert parse_capture_time(Path("商品概况2026-7-1-10-30-15.jpeg")).strftime("%Y-%m-%d %H:%M:%S") == "2026-07-01 10:30:15"
+    assert parse_capture_time(Path("商品概况_202606291143.jpeg")).strftime("%Y-%m-%d %H:%M:%S") == "2026-06-29 11:43:00"
+
+
+def test_build_complete_group(tmp_path) -> None:
+    for name in [
+        "商品概况2026-7-1-10-30-15.jpeg",
+        "商品明细0.2026-7-1-10-30-15.jpeg",
+        "商品明细1.2026-7-1-10-30-15.jpeg",
+        "推广数据2026-7-1-10-30-15.jpeg",
+    ]:
+        (tmp_path / name).write_bytes(b"x")
+    groups = build_groups(tmp_path)
+    assert len(groups) == 1
+    assert groups[0].group_key == "2026-07-01_10-30"
+    assert len(groups[0].files) == 4
+
