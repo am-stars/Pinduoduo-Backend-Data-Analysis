@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0 - 2026-07-13
+
+- Added a Windows desktop shell with embedded WebView2, system tray controls, single-instance handling, and graceful shutdown.
+- Added per-user installation, visible Documents storage, private LocalAppData state, and first-run legacy migration.
+- Added storage location APIs and dashboard controls for opening and copying application folders.
+- Added reproducible PyInstaller and Inno Setup build scripts plus Windows installer release artifacts.
+
 ## 2.0.0 - 2026-07-13
 
 - Redesigned the local dashboard with overview, schedule, model, Feishu, and run-history workspaces.

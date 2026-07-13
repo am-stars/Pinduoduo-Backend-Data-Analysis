@@ -1,10 +1,20 @@
 # 拼多多商品推广自动分析程序
 
-版本：2.0.0
+版本：2.1.0
 
 本程序是一个本机常驻 Web 工具，用于按时段自动读取拼多多截图、调用多模态模型生成分析报告，并将报告发送到飞书群。
 
 ## 快速启动
+
+Windows 用户推荐安装 GitHub Release 中的 `PDDReportApp-2.1.0-x64-Setup.exe`。安装版自带 Python 运行环境、内嵌管理窗口和系统托盘，不需要手动安装依赖。
+
+安装版数据位置：
+
+- 截图、归档和报告：`文档\拼多多分析数据`
+- 数据库：`%LOCALAPPDATA%\PDDReportApp\data\app.db`
+- 日志：`%LOCALAPPDATA%\PDDReportApp\logs`
+
+下面的方式用于源码开发运行。
 
 最简单方式：双击根目录下的开关文件：
 

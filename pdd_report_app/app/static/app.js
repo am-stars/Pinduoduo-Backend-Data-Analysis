@@ -1,4 +1,4 @@
-const state = { health: null, dashboard: null, slots: [], models: [], presets: [], bots: [], chats: [], runs: [] };
+const state = { health: null, dashboard: null, slots: [], models: [], presets: [], bots: [], chats: [], runs: [], storage: {} };
 const $ = (id) => document.getElementById(id);
 const field = (form, name) => form.elements.namedItem(name);
 
@@ -49,12 +49,12 @@ function empty(text) { return `<div class="empty">${escapeHtml(text)}</div>`; }
 async function loadAll({quiet = false} = {}) {
   if (!quiet) $("refreshBtn").disabled = true;
   try {
-    const [health, dashboard, slots, models, presets, bots, chats, runs] = await Promise.all([
+    const [health, dashboard, slots, models, presets, bots, chats, runs, storage] = await Promise.all([
       request("/api/health"), request("/api/dashboard"), request("/api/slots"),
       request("/api/model-profiles"), request("/api/model-presets"), request("/api/feishu-bots"),
-      request("/api/feishu-chats"), request("/api/runs")
+      request("/api/feishu-chats"), request("/api/runs"), request("/api/system/storage")
     ]);
-    Object.assign(state, {health, dashboard, slots, models, presets, bots, chats, runs});
+    Object.assign(state, {health, dashboard, slots, models, presets, bots, chats, runs, storage});
     renderAll();
     $("serviceDot").classList.add("ok");
     $("serviceText").textContent = "服务正常";
@@ -70,8 +70,13 @@ async function loadAll({quiet = false} = {}) {
 }
 
 function renderAll() {
-  renderDashboard(); renderSlots(); renderModels(); renderFeishu(); renderRuns();
+  renderDashboard(); renderSlots(); renderModels(); renderFeishu(); renderRuns(); renderStorage();
   if (!["slotDialog", "modelDialog", "chatDialog"].some(id => $(id).open)) populateSelects();
+}
+
+function renderStorage() {
+  const labels = {business:"业务根目录",screenshots:"截图目录",archive:"归档目录",reports:"报告目录",database:"配置数据库",logs:"运行日志"};
+  $("storageLocations").innerHTML = Object.entries(state.storage).map(([key,item]) => `<div class="storage-item"><strong>${labels[key] || key}</strong><small title="${escapeHtml(item.path)}">${escapeHtml(item.path)}</small><div class="entity-actions"><button class="button secondary small" data-action="open-location" data-key="${key}">打开</button><button class="text-button" data-action="copy-location" data-path="${escapeHtml(item.path)}">复制路径</button></div></div>`).join("");
 }
 
 function renderDashboard() {
@@ -240,6 +245,8 @@ document.addEventListener("click", async event => {
   const id = Number(button.dataset.id), action = button.dataset.action;
   const find = (items) => items.find(item => item.id === id);
   try {
+    if (action === "open-location") { await request("/api/system/open-location", {method:"POST", body:JSON.stringify({key:button.dataset.key})}); return; }
+    if (action === "copy-location") { await navigator.clipboard.writeText(button.dataset.path); showNotice("路径已复制", "success"); return; }
     if (action === "edit-slot") return openSlot(find(state.slots));
     if (action === "edit-model") return openModel(find(state.models));
     if (action === "edit-bot") return openBot(find(state.bots));
@@ -274,4 +281,39 @@ $("refreshBtn").addEventListener("click", () => loadAll().then(() => showNotice(
 setInterval(() => { $("nowText").textContent = new Intl.DateTimeFormat("zh-CN", {dateStyle:"medium", timeStyle:"short", hour12:false}).format(new Date()); }, 1000);
 setInterval(() => loadAll({quiet:true}).catch(() => {}), 30000);
 navigate(location.hash.slice(1));
-loadAll().catch(() => {});
+
+async function inspectLegacy() {
+  const info = await request("/api/setup/inspect-legacy", {method:"POST", body:JSON.stringify({path:$("legacyPath").value})});
+  const mb = (info.bytes / 1024 / 1024).toFixed(1);
+  $("legacySummary").textContent = info.valid ? `检测到有效旧项目：${info.files} 个文件，约 ${mb} MB。迁移只复制，不删除原目录。` : "未检测到有效旧项目数据库，请检查目录。";
+  $("migrateSetupBtn").disabled = !info.valid;
+  return info;
+}
+async function pollMigration() {
+  const status = await request("/api/setup/migrate/status");
+  const total = Math.max(1, status.total_bytes || 1), pct = Math.min(100, Math.round((status.copied_bytes || 0) / total * 100));
+  $("migrationBar").style.width = `${pct}%`;
+  $("migrationDetail").textContent = `${status.copied_files || 0} 个文件 · ${pct}%${status.current ? ` · ${status.current}` : ""}`;
+  if (status.status === "complete") { $("migrationTitle").textContent = "迁移完成，正在进入控制台..."; setTimeout(() => location.reload(), 700); return; }
+  if (status.status === "failed") { $("migrationTitle").textContent = `迁移失败：${(status.errors || []).join("；")}`; return; }
+  setTimeout(pollMigration, 500);
+}
+$("inspectLegacyBtn").addEventListener("click", event => { event.preventDefault(); inspectLegacy().catch(e => showNotice(e.message,"error")); });
+$("freshSetupBtn").addEventListener("click", async () => { if (!confirm("确定不迁移旧数据并全新开始吗？")) return; await request("/api/setup/complete",{method:"POST"}); location.reload(); });
+$("migrateSetupBtn").addEventListener("click", async () => { $("setupChoose").hidden=true; $("setupProgress").hidden=false; await request("/api/setup/migrate",{method:"POST",body:JSON.stringify({path:$("legacyPath").value})}); pollMigration(); });
+
+async function bootstrap() {
+  try {
+    const setup = await request("/api/setup/status");
+    if (setup.required) {
+      $("appLoader").classList.add("done");
+      $("setupDialog").showModal();
+      $("setupDialog").addEventListener("cancel", e => e.preventDefault());
+      if (setup.default_legacy?.path) $("legacyPath").value = setup.default_legacy.path;
+      await inspectLegacy();
+      return;
+    }
+    await loadAll();
+  } catch (error) { showNotice(error.message,"error"); $("appLoader").classList.add("done"); }
+}
+bootstrap();

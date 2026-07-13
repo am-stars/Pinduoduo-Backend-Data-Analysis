@@ -69,6 +69,10 @@
               <div id="latestActivity"></div>
             </article>
           </div>
+          <article class="panel storage-panel">
+            <div class="panel-head"><div><span class="section-kicker">STORAGE</span><h2>存储位置</h2></div><span class="badge success">数据与程序分离</span></div>
+            <div id="storageLocations" class="storage-grid"></div>
+          </article>
         </section>
 
         <section id="view-slots" class="view">
@@ -166,6 +170,18 @@
   <dialog id="runDialog" class="modal wide">
     <div class="modal-head"><div><span class="section-kicker">RUN DETAILS</span><h2 id="runDialogTitle">运行详情</h2></div><button class="icon-btn" onclick="this.closest('dialog').close()">×</button></div>
     <div id="runDetail"></div>
+  </dialog>
+
+  <dialog id="setupDialog" class="modal setup-modal">
+    <div class="setup-hero"><span class="hero-kicker">WELCOME TO 2.1</span><h2>把历史数据，稳稳带到新应用。</h2><p>程序会将配置和报告复制到新的安全位置，旧目录不会被删除。</p></div>
+    <div class="setup-body">
+      <div id="setupChoose">
+        <label><span>旧项目目录</span><div class="input-action"><input id="legacyPath" value="D:\拼多多数据"><button id="inspectLegacyBtn" class="button secondary">检查</button></div></label>
+        <div id="legacySummary" class="setup-summary">正在检查旧项目...</div>
+        <div class="modal-actions"><button id="freshSetupBtn" class="button secondary">全新开始</button><button id="migrateSetupBtn" class="button primary">迁移旧数据</button></div>
+      </div>
+      <div id="setupProgress" hidden><div class="progress-track"><i id="migrationBar"></i></div><strong id="migrationTitle">正在迁移...</strong><p id="migrationDetail" class="field-hint"></p></div>
+    </div>
   </dialog>
 
   <script src="/static/app.js" defer></script>

@@ -30,3 +30,6 @@ reports/
 *.tmp
 *.bak
 
+# Desktop build artifacts
+pdd_report_app/build/
+pdd_report_app/dist/

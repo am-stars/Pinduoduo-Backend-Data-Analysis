@@ -32,6 +32,11 @@ from .schemas import (
 )
 from .services import feishu_test_send, model_test_connectivity
 from .snapshot_detector import inspect_snapshot_folder
+from .storage_setup import (
+    MIGRATION, complete_setup, initialize_storage, inspect_legacy, open_location,
+    setup_required, start_migration, storage_status,
+)
+from .desktop_state import exit_app, show_window, valid_token
 
 
 MODEL_PRESETS = [
@@ -45,8 +50,9 @@ MODEL_PRESETS = [
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    initialize_storage()
     db.init_db()
-    if os.environ.get("PDD_REPORT_DISABLE_SCHEDULER") != "1":
+    if os.environ.get("PDD_REPORT_DISABLE_SCHEDULER") != "1" and not setup_required():
         scheduler_service.start()
     try:
         yield
@@ -67,6 +73,90 @@ def index(request: Request) -> HTMLResponse:
 @app.get("/api/health")
 def health() -> dict:
     return {"status": "ok", "root": str(CONFIG.root_dir), "timezone": CONFIG.timezone}
+
+
+def _local_request(request: Request) -> None:
+    host = request.client.host if request.client else ""
+    if host not in {"127.0.0.1", "::1", "localhost", "testclient"}:
+        raise HTTPException(403, "此操作仅允许本机访问")
+
+
+@app.get("/api/system/storage")
+def get_storage(request: Request) -> dict:
+    _local_request(request)
+    return storage_status()
+
+
+@app.post("/api/system/open-location")
+def api_open_location(request: Request, payload: dict) -> dict:
+    _local_request(request)
+    try:
+        open_location(str(payload.get("key") or ""))
+    except KeyError as exc:
+        raise HTTPException(400, "未知存储位置") from exc
+    except OSError as exc:
+        raise HTTPException(400, f"无法打开目录：{exc}") from exc
+    return {"ok": True}
+
+
+@app.get("/api/setup/status")
+def setup_status(request: Request) -> dict:
+    _local_request(request)
+    migration = MIGRATION.get()
+    if migration.get("status") == "complete" and not scheduler_service.started and os.environ.get("PDD_REPORT_DISABLE_SCHEDULER") != "1":
+        db.init_db()
+        scheduler_service.start()
+    return {"required": setup_required(), "migration": migration, "default_legacy": inspect_legacy(None)}
+
+
+@app.post("/api/setup/inspect-legacy")
+def setup_inspect_legacy(request: Request, payload: dict) -> dict:
+    _local_request(request)
+    return inspect_legacy(str(payload.get("path") or ""))
+
+
+@app.post("/api/setup/migrate")
+def setup_migrate(request: Request, payload: dict) -> dict:
+    _local_request(request)
+    if not setup_required():
+        raise HTTPException(409, "首次设置已经完成")
+    try:
+        start_migration(str(payload.get("path") or ""))
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"started": True}
+
+
+@app.get("/api/setup/migrate/status")
+def setup_migration_status(request: Request) -> dict:
+    _local_request(request)
+    return MIGRATION.get()
+
+
+@app.post("/api/setup/complete")
+def setup_complete(request: Request) -> dict:
+    _local_request(request)
+    complete_setup("fresh")
+    db.init_db()
+    if not scheduler_service.started and os.environ.get("PDD_REPORT_DISABLE_SCHEDULER") != "1":
+        scheduler_service.start()
+    return {"ok": True}
+
+
+@app.post("/api/desktop/show")
+def desktop_show(request: Request) -> dict:
+    _local_request(request)
+    if not valid_token(request.headers.get("X-Desktop-Token")):
+        raise HTTPException(403, "无效桌面会话")
+    return {"shown": show_window()}
+
+
+@app.post("/api/desktop/exit")
+def desktop_exit(request: Request) -> dict:
+    _local_request(request)
+    if not valid_token(request.headers.get("X-Desktop-Token")):
+        raise HTTPException(403, "无效桌面会话")
+    return {"exiting": exit_app()}
 
 
 def _resolve_slot_folder(name: str, folder_path: str | None) -> str:
