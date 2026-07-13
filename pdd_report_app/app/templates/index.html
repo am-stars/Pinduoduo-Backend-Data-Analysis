@@ -123,6 +123,7 @@
         <fieldset class="span-2"><legend>每日运行时间</legend><div id="timeList" class="time-list"></div><button type="button" id="addTimeBtn" class="text-button">＋ 添加时间点</button></fieldset>
         <label><span>分析模型</span><select name="model_profile_id" id="slotModelSelect"><option value="">使用全局默认模型</option></select></label>
         <label class="switch-label"><span>启用任务</span><input type="checkbox" name="enabled" checked><i></i></label>
+        <label class="span-2"><span>飞书提示语</span><textarea name="feishu_message_template" rows="3" maxlength="500" required></textarea><small class="field-hint">可使用 {slot}（时段名）、{date}（生成日期）、{time}（生成时间）</small><small id="feishuMessagePreview" class="message-template-preview"></small></label>
         <fieldset class="span-2"><legend>飞书发送群</legend><div id="slotChatOptions" class="check-grid"></div></fieldset>
       </div>
       <div class="form-error" data-error></div>

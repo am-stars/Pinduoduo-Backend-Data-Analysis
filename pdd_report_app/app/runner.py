@@ -11,6 +11,7 @@ from typing import Any
 from . import database as db
 from .analysis_engine import build_analysis
 from .config import CONFIG
+from .constants import DEFAULT_FEISHU_MESSAGE_TEMPLATE
 from .feishu_client import FeishuClient, FeishuError
 from .model_client import ModelClientError, OpenAICompatibleVisionClient
 from .report_renderer import render_reports
@@ -116,7 +117,30 @@ def _archive_group(slot_name: str, group: SnapshotGroup) -> list[Path]:
     return moved
 
 
-def _send_feishu(slot_id: int, slot_name: str, artifacts: dict[str, Path], log_path: Path) -> dict[str, Any]:
+def _render_feishu_message(
+    template: str | None,
+    slot_name: str,
+    generated_at: datetime | None = None,
+) -> str:
+    now = generated_at or datetime.now()
+    message = (template or DEFAULT_FEISHU_MESSAGE_TEMPLATE).strip()
+    replacements = {
+        "{slot}": slot_name,
+        "{date}": now.strftime("%Y-%m-%d"),
+        "{time}": now.strftime("%H:%M"),
+    }
+    for placeholder, value in replacements.items():
+        message = message.replace(placeholder, value)
+    return message
+
+
+def _send_feishu(
+    slot_id: int,
+    slot_name: str,
+    artifacts: dict[str, Path],
+    log_path: Path,
+    message_template: str | None = None,
+) -> dict[str, Any]:
     targets = db.fetch_all(
         """
         SELECT c.id AS chat_pk, c.name AS chat_name, c.chat_id, c.bot_id,
@@ -139,7 +163,7 @@ def _send_feishu(slot_id: int, slot_name: str, artifacts: dict[str, Path], log_p
     success = 0
     errors: list[str] = []
     report_files = [artifacts["deep_latest"], artifacts["summary_latest"]]
-    title = f"拼多多商品推广报告已生成：{slot_name}"
+    title = _render_feishu_message(message_template, slot_name)
     for bot_targets in grouped.values():
         bot = bot_targets[0]
         try:
@@ -209,7 +233,13 @@ def run_slot(
         _append_log(log_path, "已归档当前截图：" + ", ".join(str(path) for path in moved))
         status = "success"
         message = "报告生成成功。"
-        send_result = _send_feishu(slot_id, str(slot["name"]), artifacts, log_path)
+        send_result = _send_feishu(
+            slot_id,
+            str(slot["name"]),
+            artifacts,
+            log_path,
+            slot.get("feishu_message_template"),
+        )
         if send_result["failed"]:
             status = "success_with_warning"
             message = f"报告生成成功；飞书成功 {send_result['success']}，失败 {send_result['failed']}"

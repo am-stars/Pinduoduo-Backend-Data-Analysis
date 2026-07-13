@@ -21,9 +21,9 @@
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif; line-height: 1.55; }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid rgba(79, 70, 229, .25); outline-offset: 2px; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid rgba(79, 70, 229, .25); outline-offset: 2px; }
 h1, h2, h3, p { margin: 0; }
 
 .app-loader { position: fixed; inset: 0; z-index: 100; display: grid; place-content: center; justify-items: center; gap: 14px; background: #f7f8fc; color: var(--muted); transition: opacity .28s ease, visibility .28s ease; }
@@ -158,15 +158,17 @@ tbody tr:hover { background: #fafbfe; }
 .form-grid.one { grid-template-columns: 1fr; }
 .form-grid label { display: grid; gap: 7px; color: #49556b; font-size: 12px; font-weight: 650; }
 .form-grid .span-2 { grid-column: span 2; }
-input, select { width: 100%; min-height: 43px; padding: 8px 11px; border: 1px solid #d8dfeb; border-radius: 10px; color: var(--ink); background: white; }
-input:hover, select:hover { border-color: #b8c1d2; }
-input:focus, select:focus { border-color: var(--primary); outline: 3px solid rgba(79,70,229,.1); }
+input, select, textarea { width: 100%; min-height: 43px; padding: 8px 11px; border: 1px solid #d8dfeb; border-radius: 10px; color: var(--ink); background: white; }
+textarea { min-height: 76px; resize: vertical; }
+input:hover, select:hover, textarea:hover { border-color: #b8c1d2; }
+input:focus, select:focus, textarea:focus { border-color: var(--primary); outline: 3px solid rgba(79,70,229,.1); }
 fieldset { min-width: 0; margin: 0; padding: 13px; border: 1px solid var(--line); border-radius: 12px; }
 legend { padding: 0 6px; color: #49556b; font-size: 12px; font-weight: 650; }
 .input-action { display: flex; gap: 8px; }
 .field-hint { color: var(--muted); font-weight: 400; }
 .field-hint.good { color: var(--success); }
 .field-hint.bad { color: var(--danger); }
+.message-template-preview { min-height: 36px; padding: 9px 11px; border: 1px dashed #cdd4e4; border-radius: 9px; color: #49556b; background: #f8f9fc; font-weight: 500; white-space: pre-wrap; }
 .time-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .time-entry { display: flex; align-items: center; gap: 4px; }
 .time-entry input { width: 125px; }

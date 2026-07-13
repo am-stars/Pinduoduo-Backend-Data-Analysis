@@ -1,6 +1,7 @@
 $ErrorActionPreference = "Stop"
 $AppRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $AppRoot
+$Version = (Get-Content -Raw -LiteralPath (Join-Path $AppRoot "..\VERSION")).Trim()
 
 python scripts\generate_assets.py
 python -m pytest -q
@@ -20,9 +21,10 @@ if (-not $Iscc) {
     $Iscc = $InnoCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 }
 if (-not $Iscc) { throw "Inno Setup compiler not found" }
-& $Iscc installer.iss
+& $Iscc "/DAppVersion=$Version" installer.iss
 
-$Installer = Join-Path $AppRoot "dist\installer\PDDReportApp-2.1.0-x64-Setup.exe"
+$InstallerName = "PDDReportApp-$Version-x64-Setup.exe"
+$Installer = Join-Path $AppRoot "dist\installer\$InstallerName"
 $Hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Installer).Hash.ToLowerInvariant()
-"$Hash  PDDReportApp-2.1.0-x64-Setup.exe" | Set-Content -Encoding ASCII -LiteralPath "$Installer.sha256"
+"$Hash  $InstallerName" | Set-Content -Encoding ASCII -LiteralPath "$Installer.sha256"
 Write-Host "Built: $Installer"

@@ -1,5 +1,7 @@
 #define AppName "拼多多商品推广分析"
-#define AppVersion "2.1.0"
+#ifndef AppVersion
+#define AppVersion "2.1.1"
+#endif
 #define AppExeName "PDDReportApp.exe"
 
 [Setup]
@@ -13,7 +15,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=dist\installer
-OutputBaseFilename=PDDReportApp-2.1.0-x64-Setup
+OutputBaseFilename=PDDReportApp-{#AppVersion}-x64-Setup
 SetupIconFile=assets\app.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 Compression=lzma2/max

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from .constants import DEFAULT_FEISHU_MESSAGE_TEMPLATE, FEISHU_MESSAGE_MAX_LENGTH
+
 
 def _normalize_run_time(value: str) -> str:
     text = str(value).strip().replace(".", ":")
@@ -26,6 +28,18 @@ class SlotIn(BaseModel):
     enabled: bool = True
     model_profile_id: int | None = None
     feishu_chat_ids: list[int] = Field(default_factory=list)
+    feishu_message_template: str = Field(
+        default=DEFAULT_FEISHU_MESSAGE_TEMPLATE,
+        max_length=FEISHU_MESSAGE_MAX_LENGTH,
+    )
+
+    @field_validator("feishu_message_template")
+    @classmethod
+    def validate_feishu_message_template(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("飞书提示语不能为空")
+        return value
 
     @model_validator(mode="after")
     def normalize_schedule(self) -> "SlotIn":
@@ -46,6 +60,20 @@ class SlotPatch(BaseModel):
     enabled: bool | None = None
     model_profile_id: int | None = None
     feishu_chat_ids: list[int] | None = None
+    feishu_message_template: str | None = Field(
+        default=None,
+        max_length=FEISHU_MESSAGE_MAX_LENGTH,
+    )
+
+    @field_validator("feishu_message_template")
+    @classmethod
+    def validate_feishu_message_template(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        value = value.strip()
+        if not value:
+            raise ValueError("飞书提示语不能为空")
+        return value
 
     @model_validator(mode="after")
     def normalize_schedule(self) -> "SlotPatch":

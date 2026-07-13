@@ -1,4 +1,5 @@
 const state = { health: null, dashboard: null, slots: [], models: [], presets: [], bots: [], chats: [], runs: [], storage: {} };
+const DEFAULT_FEISHU_MESSAGE_TEMPLATE = "拼多多商品推广报告已生成：{slot}";
 const $ = (id) => document.getElementById(id);
 const field = (form, name) => form.elements.namedItem(name);
 
@@ -45,6 +46,14 @@ function formatDuration(value) {
   return value < 60 ? `${Math.round(value)} 秒` : `${Math.floor(value / 60)}分 ${Math.round(value % 60)}秒`;
 }
 function empty(text) { return `<div class="empty">${escapeHtml(text)}</div>`; }
+function renderFeishuMessage(template, slotName, now = new Date()) {
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  return String(template || DEFAULT_FEISHU_MESSAGE_TEMPLATE)
+    .replaceAll("{slot}", slotName || "时段名称")
+    .replaceAll("{date}", date)
+    .replaceAll("{time}", time);
+}
 
 async function loadAll({quiet = false} = {}) {
   if (!quiet) $("refreshBtn").disabled = true;
@@ -97,7 +106,7 @@ function renderDashboard() {
 function renderSlots() {
   $("slotCards").innerHTML = state.slots.length ? state.slots.map(slot => {
     const run = slot.last_run;
-    return `<article class="entity-card"><div class="entity-head"><div><h3>${escapeHtml(slot.name)}</h3><p>${escapeHtml(slot.folder_path)}</p></div><span class="badge ${slot.enabled ? "success" : ""}">${slot.enabled ? "已启用" : "已停用"}</span></div><div class="entity-body"><div class="meta-row"><b>运行时间</b><div class="time-tags">${slot.run_times.map(t => `<span class="time-tag">${escapeHtml(t)}</span>`).join("")}</div></div><div class="meta-row"><b>分析模型</b>${escapeHtml(slot.model_profile_name || "全局默认模型")}</div><div class="meta-row"><b>发送群</b>${slot.feishu_chat_ids.length} 个目标</div><div class="meta-row"><b>下次运行</b>${formatDate(slot.next_run)}</div><div class="meta-row"><b>最近结果</b>${run ? `<span class="status ${escapeHtml(run.status)}">${statusLabel(run.status)}</span>` : "尚未运行"}</div></div><div class="entity-actions"><button class="button primary small" data-action="run-slot" data-id="${slot.id}">立即运行</button><button class="button secondary small" data-action="edit-slot" data-id="${slot.id}">编辑</button><button class="button danger small" data-action="delete-slot" data-id="${slot.id}">删除</button></div></article>`;
+    return `<article class="entity-card"><div class="entity-head"><div><h3>${escapeHtml(slot.name)}</h3><p>${escapeHtml(slot.folder_path)}</p></div><span class="badge ${slot.enabled ? "success" : ""}">${slot.enabled ? "已启用" : "已停用"}</span></div><div class="entity-body"><div class="meta-row"><b>运行时间</b><div class="time-tags">${slot.run_times.map(t => `<span class="time-tag">${escapeHtml(t)}</span>`).join("")}</div></div><div class="meta-row"><b>分析模型</b>${escapeHtml(slot.model_profile_name || "全局默认模型")}</div><div class="meta-row"><b>飞书提示</b>${escapeHtml(renderFeishuMessage(slot.feishu_message_template, slot.name))}</div><div class="meta-row"><b>发送群</b>${slot.feishu_chat_ids.length} 个目标</div><div class="meta-row"><b>下次运行</b>${formatDate(slot.next_run)}</div><div class="meta-row"><b>最近结果</b>${run ? `<span class="status ${escapeHtml(run.status)}">${statusLabel(run.status)}</span>` : "尚未运行"}</div></div><div class="entity-actions"><button class="button primary small" data-action="run-slot" data-id="${slot.id}">立即运行</button><button class="button secondary small" data-action="edit-slot" data-id="${slot.id}">编辑</button><button class="button danger small" data-action="delete-slot" data-id="${slot.id}">删除</button></div></article>`;
   }).join("") : empty("尚未创建时段任务");
 }
 
@@ -133,16 +142,24 @@ function resetForm(form) {
   form.reset(); form.querySelector('[name="id"]').value = "";
   const error = form.querySelector("[data-error]"); if (error) error.textContent = "";
 }
+function updateFeishuMessagePreview() {
+  const form = $("slotForm");
+  const template = field(form, "feishu_message_template").value;
+  const slotName = field(form, "name").value.trim() || "时段名称";
+  $("feishuMessagePreview").textContent = `发送预览：${renderFeishuMessage(template, slotName)}`;
+}
 function openSlot(slot = null) {
   const form = $("slotForm"); resetForm(form); $("timeList").innerHTML = ""; populateSelects();
   $("slotDialogTitle").textContent = slot ? "编辑时段任务" : "新建时段任务";
   if (slot) {
     field(form, "id").value = slot.id; field(form, "name").value = slot.name; field(form, "folder_path").value = slot.folder_path;
     field(form, "model_profile_id").value = slot.model_profile_id || ""; field(form, "enabled").checked = Boolean(slot.enabled);
+    field(form, "feishu_message_template").value = slot.feishu_message_template || DEFAULT_FEISHU_MESSAGE_TEMPLATE;
     slot.run_times.forEach(addTime);
     slot.feishu_chat_ids.forEach(id => { const input = form.querySelector(`[name="feishu_chat_ids"][value="${id}"]`); if (input) input.checked = true; });
     inspectFolder(slot.folder_path);
-  } else { field(form, "enabled").checked = true; addTime("09:00"); $("folderInspect").textContent = "选择后将自动检查截图完整性"; }
+  } else { field(form, "enabled").checked = true; field(form, "feishu_message_template").value = DEFAULT_FEISHU_MESSAGE_TEMPLATE; addTime("09:00"); $("folderInspect").textContent = "选择后将自动检查截图完整性"; }
+  updateFeishuMessagePreview();
   $("slotDialog").showModal();
 }
 function openModel(model = null) {
@@ -207,7 +224,7 @@ async function submitJson(form, path, payload, method) {
 
 $("slotForm").addEventListener("submit", event => {
   event.preventDefault(); const form = event.currentTarget; const fd = new FormData(form); const id = fd.get("id");
-  const payload = {name: fd.get("name"), folder_path: fd.get("folder_path") || null, run_times: fd.getAll("run_time_item"), enabled: fd.get("enabled") === "on", model_profile_id: fd.get("model_profile_id") ? Number(fd.get("model_profile_id")) : null, feishu_chat_ids: fd.getAll("feishu_chat_ids").map(Number)};
+  const payload = {name: fd.get("name"), folder_path: fd.get("folder_path") || null, run_times: fd.getAll("run_time_item"), enabled: fd.get("enabled") === "on", model_profile_id: fd.get("model_profile_id") ? Number(fd.get("model_profile_id")) : null, feishu_chat_ids: fd.getAll("feishu_chat_ids").map(Number), feishu_message_template: fd.get("feishu_message_template")};
   submitJson(form, id ? `/api/slots/${id}` : "/api/slots", payload, id ? "PATCH" : "POST");
 });
 $("modelForm").addEventListener("submit", event => {
@@ -228,6 +245,8 @@ $("chatForm").addEventListener("submit", event => {
 });
 
 $("addTimeBtn").addEventListener("click", () => addTime("12:00"));
+field($("slotForm"), "name").addEventListener("input", updateFeishuMessagePreview);
+field($("slotForm"), "feishu_message_template").addEventListener("input", updateFeishuMessagePreview);
 $("providerSelect").addEventListener("change", event => applyPreset(state.presets.find(p => p.id === event.target.value)));
 field($("slotForm"), "folder_path").addEventListener("change", event => inspectFolder(event.target.value));
 $("pickFolderBtn").addEventListener("click", async () => {

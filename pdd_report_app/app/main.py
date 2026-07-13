@@ -251,10 +251,13 @@ def create_slot(slot: SlotIn) -> dict:
         slot_id = db.insert_and_get_id(
             """
             INSERT INTO slots
-              (name, folder_path, run_time, enabled, model_profile_id, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+              (name, folder_path, run_time, enabled, model_profile_id, feishu_message_template, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (name, folder_path, slot.run_times[0], int(slot.enabled), slot.model_profile_id, timestamp, timestamp),
+            (
+                name, folder_path, slot.run_times[0], int(slot.enabled), slot.model_profile_id,
+                slot.feishu_message_template, timestamp, timestamp,
+            ),
         )
     except sqlite3.IntegrityError as exc:
         raise HTTPException(400, f"时段名称已存在：{name}") from exc

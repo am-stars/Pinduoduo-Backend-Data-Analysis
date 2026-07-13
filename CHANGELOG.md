@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.1 - 2026-07-13
+
+- Added per-slot customizable Feishu notification text with live preview and `{slot}`, `{date}`, and `{time}` placeholders.
+- Updated the Windows build pipeline to derive installer names and executable version resources from the root `VERSION` file.
+
 ## 2.1.0 - 2026-07-13
 
 - Added a Windows desktop shell with embedded WebView2, system tray controls, single-instance handling, and graceful shutdown.

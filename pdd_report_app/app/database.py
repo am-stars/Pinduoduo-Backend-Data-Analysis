@@ -8,9 +8,10 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .config import CONFIG
+from .constants import DEFAULT_FEISHU_MESSAGE_TEMPLATE
 
 
-SCHEMA = """
+SCHEMA = f"""
 PRAGMA journal_mode=WAL;
 
 CREATE TABLE IF NOT EXISTS slots (
@@ -19,6 +20,7 @@ CREATE TABLE IF NOT EXISTS slots (
   folder_path TEXT NOT NULL,
   run_time TEXT NOT NULL,
   enabled INTEGER NOT NULL DEFAULT 1,
+  feishu_message_template TEXT NOT NULL DEFAULT '{DEFAULT_FEISHU_MESSAGE_TEMPLATE}',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -87,7 +89,7 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 """
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def now_iso() -> str:
@@ -185,6 +187,11 @@ def migrate_schema(conn: sqlite3.Connection) -> None:
     )
 
     _ensure_column(conn, "slots", "model_profile_id INTEGER REFERENCES model_profiles(id)")
+    _ensure_column(
+        conn,
+        "slots",
+        f"feishu_message_template TEXT NOT NULL DEFAULT '{DEFAULT_FEISHU_MESSAGE_TEMPLATE}'",
+    )
     _ensure_column(conn, "model_profiles", "is_default INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "runs", "trigger_source TEXT NOT NULL DEFAULT 'manual'")
     _ensure_column(conn, "runs", "scheduled_for TEXT")

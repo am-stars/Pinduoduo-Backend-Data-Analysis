@@ -71,6 +71,7 @@ def test_legacy_database_migrates_without_losing_records(tmp_path: Path, monkeyp
     assert db.fetch_one("SELECT COUNT(*) AS count FROM feishu_bots")["count"] == 1
     assert db.fetch_one("SELECT COUNT(*) AS count FROM feishu_chats")["count"] == 1
     assert db.fetch_one("SELECT COUNT(*) AS count FROM slot_feishu_chats")["count"] == 1
+    assert db.fetch_one("SELECT feishu_message_template FROM slots")["feishu_message_template"] == "拼多多商品推广报告已生成：{slot}"
 
 
 def test_multi_schedule_model_and_feishu_bindings(isolated_client) -> None:
@@ -102,6 +103,7 @@ def test_multi_schedule_model_and_feishu_bindings(isolated_client) -> None:
             "name": "多时段任务", "folder_path": str(folder),
             "run_times": ["16.00", "08:30", "08:30"], "enabled": True,
             "model_profile_id": model_body["id"], "feishu_chat_ids": [chat["id"]],
+            "feishu_message_template": "今日 {slot} 报告已就绪（{date} {time}）",
         },
     )
     assert response.status_code == 200
@@ -109,6 +111,7 @@ def test_multi_schedule_model_and_feishu_bindings(isolated_client) -> None:
     assert body["run_times"] == ["08:30", "16:00"]
     assert body["feishu_chat_ids"] == [chat["id"]]
     assert body["model_profile_id"] == model_body["id"]
+    assert body["feishu_message_template"] == "今日 {slot} 报告已就绪（{date} {time}）"
     assert client.delete(f"/api/model-profiles/{model_body['id']}").status_code == 409
     assert client.delete(f"/api/feishu-chats/{chat['id']}").status_code == 409
 
@@ -182,12 +185,14 @@ def test_multi_chat_send_reuses_upload_and_keeps_going(
 
     class FakeClient:
         uploads = 0
+        messages = []
 
         def upload_file(self, path):
             self.uploads += 1
             return f"key-{path.name}"
 
         def send_text(self, text, chat_id):
+            self.messages.append((text, chat_id))
             if chat_id == "oc_fail":
                 raise RuntimeError("模拟发送失败")
 
@@ -200,12 +205,29 @@ def test_multi_chat_send_reuses_upload_and_keeps_going(
     deep.write_text("deep", encoding="utf-8")
     summary.write_text("summary", encoding="utf-8")
     result = runner_module._send_feishu(
-        slot["id"], slot["name"], {"deep_latest": deep, "summary_latest": summary}, tmp_path / "send.log"
+        slot["id"], slot["name"], {"deep_latest": deep, "summary_latest": summary}, tmp_path / "send.log",
+        "{slot} 报告已经准备好",
     )
     assert fake.uploads == 2
     assert result["success"] == 1
     assert result["failed"] == 1
     assert "失败群" in result["errors"][0]
+    assert fake.messages[0] == ("发送任务 报告已经准备好", "oc_ok")
+
+
+def test_feishu_message_template_validation_and_placeholders(isolated_client) -> None:
+    client, _ = isolated_client
+    response = client.post(
+        "/api/slots",
+        json={"name": "自定义文案", "run_times": ["10:30"], "feishu_message_template": "   "},
+    )
+    assert response.status_code == 422
+    rendered = runner_module._render_feishu_message(
+        "{date} {time} · {slot} · {unknown}",
+        "10.30",
+        runner_module.datetime(2026, 7, 13, 10, 31),
+    )
+    assert rendered == "2026-07-13 10:31 · 10.30 · {unknown}"
 
 
 def test_manual_run_rejects_duplicate_in_process(
