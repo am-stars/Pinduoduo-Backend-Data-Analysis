@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import shutil
 import traceback
+import threading
+from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -24,36 +27,59 @@ def _append_log(log_path: Path, message: str) -> None:
         fh.write(message.rstrip() + "\n")
 
 
-def _active_model_profile() -> dict[str, Any]:
-    profile = db.fetch_one("SELECT * FROM model_profiles WHERE enabled=1 ORDER BY id LIMIT 1")
+_slot_locks: dict[int, threading.Lock] = defaultdict(threading.Lock)
+
+
+def is_slot_running(slot_id: int) -> bool:
+    return _slot_locks[slot_id].locked()
+
+
+def _active_model_profile(slot: dict[str, Any]) -> dict[str, Any]:
+    profile = None
+    if slot.get("model_profile_id"):
+        profile = db.fetch_one(
+            "SELECT * FROM model_profiles WHERE id=? AND enabled=1",
+            (slot["model_profile_id"],),
+        )
+        if not profile:
+            raise RunError("该时段指定的模型已停用或不存在，请重新选择模型")
     if not profile:
-        raise RunError("没有启用的模型配置。请先在 Web 界面启用一个多模态模型。")
+        profile = db.fetch_one(
+            "SELECT * FROM model_profiles WHERE enabled=1 AND is_default=1 ORDER BY id LIMIT 1"
+        )
+    if not profile:
+        raise RunError("没有可用的默认模型。请先启用并设定一个多模态模型。")
     return profile
 
 
-def _active_feishu_target() -> dict[str, Any] | None:
-    return db.fetch_one("SELECT * FROM feishu_targets WHERE enabled=1 ORDER BY id LIMIT 1")
-
-
-def _create_run(slot_id: int, log_path: Path) -> int:
+def _create_run(
+    slot_id: int,
+    log_path: Path,
+    trigger_source: str,
+    scheduled_for: str | None,
+) -> int:
     return db.insert_and_get_id(
         """
-        INSERT INTO runs (slot_id, status, started_at, log_path)
-        VALUES (?, 'running', ?, ?)
+        INSERT INTO runs (slot_id, status, started_at, log_path, trigger_source, scheduled_for)
+        VALUES (?, 'running', ?, ?, ?, ?)
         """,
-        (slot_id, db.now_iso(), str(log_path)),
+        (slot_id, db.now_iso(), str(log_path), trigger_source, scheduled_for),
     )
 
 
 def _finish_run(run_id: int, status: str, message: str | None = None, current_group_key: str | None = None, baseline_group_key: str | None = None) -> None:
+    started = db.fetch_one("SELECT started_at FROM runs WHERE id=?", (run_id,))
+    duration = None
+    if started:
+        duration = max(0.0, (datetime.fromisoformat(db.now_iso()) - datetime.fromisoformat(started["started_at"])).total_seconds())
     db.execute(
         """
         UPDATE runs
         SET status=?, finished_at=?, message=?, current_group_key=COALESCE(?, current_group_key),
-            baseline_group_key=COALESCE(?, baseline_group_key)
+            baseline_group_key=COALESCE(?, baseline_group_key), duration_seconds=?
         WHERE id=?
         """,
-        (status, db.now_iso(), message, current_group_key, baseline_group_key, run_id),
+        (status, db.now_iso(), message, current_group_key, baseline_group_key, duration, run_id),
     )
 
 
@@ -90,28 +116,72 @@ def _archive_group(slot_name: str, group: SnapshotGroup) -> list[Path]:
     return moved
 
 
-def _send_feishu(slot_name: str, artifacts: dict[str, Path], log_path: Path) -> None:
-    target = _active_feishu_target()
-    if not target:
-        _append_log(log_path, "未启用飞书目标，跳过发送。")
-        return
-    client = FeishuClient.from_target(target)
-    client.send_report_files(
-        f"拼多多商品推广报告已生成：{slot_name}",
-        [artifacts["deep_latest"], artifacts["summary_latest"]],
+def _send_feishu(slot_id: int, slot_name: str, artifacts: dict[str, Path], log_path: Path) -> dict[str, Any]:
+    targets = db.fetch_all(
+        """
+        SELECT c.id AS chat_pk, c.name AS chat_name, c.chat_id, c.bot_id,
+               b.name AS bot_name, b.app_id_env, b.app_secret_env
+        FROM slot_feishu_chats sc
+        JOIN feishu_chats c ON c.id=sc.chat_id
+        JOIN feishu_bots b ON b.id=c.bot_id
+        WHERE sc.slot_id=? AND c.enabled=1 AND b.enabled=1
+        ORDER BY b.id, c.id
+        """,
+        (slot_id,),
     )
-    _append_log(log_path, "飞书报告发送成功。")
+    if not targets:
+        _append_log(log_path, "该时段未绑定启用的飞书群，跳过发送。")
+        return {"success": 0, "failed": 0, "errors": []}
+
+    grouped: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for target in targets:
+        grouped[int(target["bot_id"])].append(target)
+    success = 0
+    errors: list[str] = []
+    report_files = [artifacts["deep_latest"], artifacts["summary_latest"]]
+    title = f"拼多多商品推广报告已生成：{slot_name}"
+    for bot_targets in grouped.values():
+        bot = bot_targets[0]
+        try:
+            client = FeishuClient.from_bot(bot)
+            file_keys = [client.upload_file(path) for path in report_files]
+        except Exception as exc:
+            for target in bot_targets:
+                errors.append(f"{bot['bot_name']} / {target['chat_name']}：{exc}")
+            continue
+        for target in bot_targets:
+            try:
+                client.send_text(title, target["chat_id"])
+                for file_key in file_keys:
+                    client.send_file(file_key, target["chat_id"])
+                success += 1
+            except Exception as exc:
+                errors.append(f"{bot['bot_name']} / {target['chat_name']}：{exc}")
+    for error in errors:
+        _append_log(log_path, "飞书发送失败：" + error)
+    _append_log(log_path, f"飞书发送完成：成功 {success}，失败 {len(errors)}。")
+    return {"success": success, "failed": len(errors), "errors": errors}
 
 
-def run_slot(slot_id: int, manual: bool = False) -> None:
+def run_slot(
+    slot_id: int,
+    manual: bool = False,
+    trigger_source: str | None = None,
+    scheduled_for: str | None = None,
+) -> None:
+    source = trigger_source or ("manual" if manual else "scheduled")
+    lock = _slot_locks[slot_id]
+    if not lock.acquire(blocking=False):
+        return
     log_path = CONFIG.logs_dir / f"run_{slot_id}_{db.now_iso().replace(':', '-')}.log"
-    run_id = _create_run(slot_id, log_path)
+    run_id: int | None = None
     try:
+        run_id = _create_run(slot_id, log_path, source, scheduled_for)
         slot = db.fetch_one("SELECT * FROM slots WHERE id=?", (slot_id,))
         if not slot:
             raise RunError(f"时段不存在：{slot_id}")
         folder = Path(slot["folder_path"])
-        _append_log(log_path, f"开始运行 slot={slot['name']} folder={folder} manual={manual}")
+        _append_log(log_path, f"开始运行 slot={slot['name']} folder={folder} source={source}")
         current_group = latest_complete_group(folder)
         if not current_group:
             raise RunError(f"未找到完整截图组：{folder}")
@@ -123,7 +193,7 @@ def run_slot(slot_id: int, manual: bool = False) -> None:
         _record_snapshot(run_id, "current", current_group)
         if baseline_group:
             _record_snapshot(run_id, "baseline", baseline_group)
-        profile = _active_model_profile()
+        profile = _active_model_profile(slot)
         model = OpenAICompatibleVisionClient(profile)
         _append_log(log_path, "调用模型抽取当前截图组。")
         extraction_current = model.extract_group(current_group)
@@ -139,15 +209,16 @@ def run_slot(slot_id: int, manual: bool = False) -> None:
         _append_log(log_path, "已归档当前截图：" + ", ".join(str(path) for path in moved))
         status = "success"
         message = "报告生成成功。"
-        try:
-            _send_feishu(str(slot["name"]), artifacts, log_path)
-        except FeishuError as exc:
+        send_result = _send_feishu(slot_id, str(slot["name"]), artifacts, log_path)
+        if send_result["failed"]:
             status = "success_with_warning"
-            message = f"报告生成成功，飞书发送失败：{exc}"
+            message = f"报告生成成功；飞书成功 {send_result['success']}，失败 {send_result['failed']}"
             _append_log(log_path, message)
         _finish_run(run_id, status, message, current_group.group_key, baseline_group.group_key if baseline_group else None)
     except (RunError, ModelClientError, FeishuError, Exception) as exc:
         detail = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
         _append_log(log_path, detail)
-        _finish_run(run_id, "failed", str(exc))
-
+        if run_id is not None:
+            _finish_run(run_id, "failed", str(exc))
+    finally:
+        lock.release()

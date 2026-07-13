@@ -87,6 +87,8 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 """
 
+SCHEMA_VERSION = 2
+
 
 def now_iso() -> str:
     return datetime.now().replace(microsecond=0).isoformat()
@@ -117,7 +119,128 @@ def connect() -> Iterator[sqlite3.Connection]:
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        migrate_schema(conn)
         seed_defaults(conn)
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {str(row["name"]) for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, definition: str) -> None:
+    name = definition.split()[0]
+    if name not in _columns(conn, table):
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {definition}")
+
+
+def migrate_schema(conn: sqlite3.Connection) -> None:
+    """Upgrade existing local databases without discarding legacy configuration."""
+    current = int(conn.execute("PRAGMA user_version").fetchone()["user_version"])
+    if current >= SCHEMA_VERSION:
+        return
+
+    conn.executescript(
+        """
+        BEGIN IMMEDIATE;
+        CREATE TABLE IF NOT EXISTS slot_schedules (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          slot_id INTEGER NOT NULL,
+          run_time TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          UNIQUE(slot_id, run_time),
+          FOREIGN KEY(slot_id) REFERENCES slots(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS feishu_bots (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL UNIQUE,
+          app_id_env TEXT NOT NULL,
+          app_secret_env TEXT NOT NULL,
+          enabled INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS feishu_chats (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          bot_id INTEGER NOT NULL,
+          name TEXT NOT NULL,
+          chat_id TEXT NOT NULL,
+          enabled INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          UNIQUE(bot_id, name),
+          UNIQUE(bot_id, chat_id),
+          FOREIGN KEY(bot_id) REFERENCES feishu_bots(id) ON DELETE RESTRICT
+        );
+
+        CREATE TABLE IF NOT EXISTS slot_feishu_chats (
+          slot_id INTEGER NOT NULL,
+          chat_id INTEGER NOT NULL,
+          PRIMARY KEY(slot_id, chat_id),
+          FOREIGN KEY(slot_id) REFERENCES slots(id) ON DELETE CASCADE,
+          FOREIGN KEY(chat_id) REFERENCES feishu_chats(id) ON DELETE RESTRICT
+        );
+        """
+    )
+
+    _ensure_column(conn, "slots", "model_profile_id INTEGER REFERENCES model_profiles(id)")
+    _ensure_column(conn, "model_profiles", "is_default INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "runs", "trigger_source TEXT NOT NULL DEFAULT 'manual'")
+    _ensure_column(conn, "runs", "scheduled_for TEXT")
+    _ensure_column(conn, "runs", "duration_seconds REAL")
+
+    timestamp = now_iso()
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO slot_schedules (slot_id, run_time, created_at)
+        SELECT id, run_time, ? FROM slots WHERE run_time IS NOT NULL AND run_time <> ''
+        """,
+        (timestamp,),
+    )
+    active_model = conn.execute(
+        "SELECT id FROM model_profiles WHERE enabled=1 ORDER BY id LIMIT 1"
+    ).fetchone()
+    if active_model:
+        conn.execute("UPDATE model_profiles SET is_default=(id=?)", (active_model["id"],))
+
+    legacy_targets = conn.execute("SELECT * FROM feishu_targets ORDER BY id").fetchall()
+    for target in legacy_targets:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO feishu_bots
+              (name, app_id_env, app_secret_env, enabled, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                target["name"], target["app_id_env"], target["app_secret_env"],
+                target["enabled"], timestamp, timestamp,
+            ),
+        )
+        bot = conn.execute("SELECT id FROM feishu_bots WHERE name=?", (target["name"],)).fetchone()
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO feishu_chats
+              (bot_id, name, chat_id, enabled, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (bot["id"], target["name"], target["chat_id"], target["enabled"], timestamp, timestamp),
+        )
+        chat = conn.execute(
+            "SELECT id FROM feishu_chats WHERE bot_id=? AND chat_id=?",
+            (bot["id"], target["chat_id"]),
+        ).fetchone()
+        if target["enabled"]:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO slot_feishu_chats (slot_id, chat_id)
+                SELECT id, ? FROM slots
+                """,
+                (chat["id"],),
+            )
+
+    conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+    conn.commit()
 
 
 def seed_defaults(conn: sqlite3.Connection) -> None:
@@ -132,12 +255,17 @@ def seed_defaults(conn: sqlite3.Connection) -> None:
                 """,
                 (name, str(folder), run_time, timestamp, timestamp),
             )
+            slot = conn.execute("SELECT id FROM slots WHERE name=?", (name,)).fetchone()
+            conn.execute(
+                "INSERT OR IGNORE INTO slot_schedules (slot_id, run_time, created_at) VALUES (?, ?, ?)",
+                (slot["id"], run_time, timestamp),
+            )
     conn.execute(
         """
         INSERT OR IGNORE INTO model_profiles
-          (name, provider, base_url, model, api_key_env, enabled, timeout_seconds, created_at, updated_at)
+          (name, provider, base_url, model, api_key_env, enabled, timeout_seconds, created_at, updated_at, is_default)
         VALUES
-          ('默认多模态模型', 'openai_compatible', 'https://api.openai.com/v1', 'gpt-4.1', 'OPENAI_API_KEY', 0, 120, ?, ?)
+          ('默认多模态模型', 'openai', 'https://api.openai.com/v1', 'gpt-4.1', 'OPENAI_API_KEY', 0, 120, ?, ?, 0)
         """,
         (timestamp, timestamp),
     )
@@ -166,4 +294,3 @@ def execute(query: str, params: tuple[Any, ...] = ()) -> None:
 
 def to_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, indent=2)
-

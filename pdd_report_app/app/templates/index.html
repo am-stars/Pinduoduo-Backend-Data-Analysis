@@ -3,299 +3,171 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
   <title>拼多多商品推广自动分析</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234f46e5'/%3E%3Cpath d='M20 17h15c10 0 16 5 16 14S45 45 35 45h-7v8h-8V17zm8 7v14h7c5 0 8-2 8-7s-3-7-8-7h-7z' fill='white'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <header>
-    <div class="wrap">
-      <h1>拼多多商品推广自动分析</h1>
-      <p>管理多时段截图文件夹、模型、飞书发送和运行记录。</p>
-    </div>
-  </header>
+  <div id="appLoader" class="app-loader" aria-live="polite">
+    <div class="loader-mark">P</div>
+    <p>正在连接分析服务...</p>
+  </div>
 
-  <main class="wrap">
-    <section class="toolbar">
-      <button id="refreshBtn">刷新</button>
-      <span id="health" class="muted">正在连接...</span>
-    </section>
-    <div id="notice" class="notice" hidden></div>
-
-    <section class="grid two">
-      <div class="panel">
-        <h2>时段 / 文件夹</h2>
-        <form id="slotForm" class="form-grid">
-          <input name="name" placeholder="名称，如 10.30" required>
-          <input name="folder_path" placeholder="文件夹路径，可留空自动创建">
-          <input name="run_time" placeholder="HH:MM 或 HH.MM" required>
-          <label><input type="checkbox" name="enabled" checked> 启用</label>
-          <button type="submit">新增时段</button>
-        </form>
-        <div id="slots"></div>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="主导航">
+      <a class="brand" href="#overview" aria-label="拼多多分析台首页">
+        <span class="brand-mark">P</span>
+        <span><strong>商品推广</strong><small>智能分析台</small></span>
+      </a>
+      <nav>
+        <a class="nav-item active" href="#overview" data-view="overview"><span>⌂</span>概览</a>
+        <a class="nav-item" href="#slots" data-view="slots"><span>◷</span>时段任务</a>
+        <a class="nav-item" href="#models" data-view="models"><span>✦</span>模型配置</a>
+        <a class="nav-item" href="#feishu" data-view="feishu"><span>◈</span>飞书发送</a>
+        <a class="nav-item" href="#runs" data-view="runs"><span>≡</span>运行记录</a>
+      </nav>
+      <div class="sidebar-foot">
+        <span id="serviceDot" class="service-dot"></span>
+        <div><strong id="serviceText">连接中</strong><small id="serviceRoot">本地服务</small></div>
       </div>
+    </aside>
 
-      <div class="panel">
-        <h2>模型配置</h2>
-        <form id="modelForm" class="form-grid">
-          <input name="name" placeholder="配置名" value="默认多模态模型" required>
-          <input name="base_url" placeholder="Base URL" value="https://api.openai.com/v1" required>
-          <input name="model" placeholder="模型名" value="gpt-4.1" required>
-          <input name="api_key_env" placeholder="API Key 环境变量名或直接值" value="OPENAI_API_KEY" required>
-          <input name="timeout_seconds" placeholder="超时秒数" value="120" required>
-          <label><input type="checkbox" name="enabled"> 启用为当前模型</label>
-          <button type="submit">保存模型</button>
-        </form>
-        <div id="models"></div>
-      </div>
-    </section>
+    <div class="workspace">
+      <header class="topbar">
+        <button id="menuBtn" class="icon-btn mobile-only" aria-label="打开导航">☰</button>
+        <div>
+          <p class="eyebrow" id="pageEyebrow">CONTROL CENTER</p>
+          <h1 id="pageTitle">运行概览</h1>
+        </div>
+        <div class="top-actions">
+          <span id="nowText" class="time-chip"></span>
+          <button id="refreshBtn" class="button secondary">刷新数据</button>
+        </div>
+      </header>
 
-    <section class="grid two">
-      <div class="panel">
-        <h2>飞书配置</h2>
-        <form id="feishuForm" class="form-grid">
-          <input name="name" placeholder="配置名" value="默认飞书群" required>
-          <input name="app_id_env" placeholder="App ID 环境变量名或直接值" value="FEISHU_APP_ID" required>
-          <input name="app_secret_env" placeholder="App Secret 环境变量名或直接值" value="FEISHU_APP_SECRET" required>
-          <input name="chat_id" placeholder="群 chat_id" required>
-          <label><input type="checkbox" name="enabled"> 启用为发送目标</label>
-          <button type="submit">保存飞书</button>
-        </form>
-        <div id="feishu"></div>
-      </div>
+      <main>
+        <div id="notice" class="notice" role="status" hidden></div>
 
-      <div class="panel">
-        <h2>报告位置</h2>
-        <p class="muted">每个时段生成独立报告，latest 下同名覆盖，日期目录保留历史。</p>
-        <div id="reportLinks"></div>
-      </div>
-    </section>
-
-    <section class="panel">
-      <h2>运行记录</h2>
-      <div id="runs"></div>
-    </section>
-  </main>
-
-  <script>
-    const $ = (id) => document.getElementById(id);
-
-    async function request(path, options = {}) {
-      const res = await fetch(path, {
-        headers: {'Content-Type': 'application/json'},
-        ...options
-      });
-      if (!res.ok) {
-        let message = await res.text();
-        try {
-          const body = JSON.parse(message);
-          if (Array.isArray(body.detail)) {
-            message = body.detail.map(item => item.msg || JSON.stringify(item)).join('\n');
-          } else if (body.detail) {
-            message = body.detail;
-          }
-        } catch (_) {}
-        throw new Error(message);
-      }
-      return await res.json();
-    }
-
-    function boolText(v) { return v ? '启用' : '停用'; }
-    function escapeHtml(value) {
-      return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    }
-
-    function showNotice(message, kind = 'info') {
-      const el = $('notice');
-      el.textContent = message;
-      el.className = `notice ${kind}`;
-      el.hidden = false;
-      window.clearTimeout(showNotice.timer);
-      showNotice.timer = window.setTimeout(() => { el.hidden = true; }, 5000);
-    }
-
-    async function loadAll() {
-      const [health, slots, models, feishu, runs] = await Promise.all([
-        request('/api/health'),
-        request('/api/slots'),
-        request('/api/model-profiles'),
-        request('/api/feishu-targets'),
-        request('/api/runs')
-      ]);
-      $('health').textContent = `已连接，根目录：${health.root}`;
-      renderSlots(slots);
-      renderModels(models);
-      renderFeishu(feishu);
-      renderRuns(runs);
-      renderReportLinks(slots);
-    }
-
-    function renderSlots(slots) {
-      $('slots').innerHTML = slots.map(slot => `
-        <div class="item">
-          <form class="slot-edit" onsubmit="saveSlot(event, ${slot.id})">
-            <label>名称<input name="name" value="${escapeHtml(slot.name)}" required></label>
-            <label>文件夹<input name="folder_path" value="${escapeHtml(slot.folder_path)}" required></label>
-            <label>运行时间<input name="run_time" value="${escapeHtml(slot.run_time)}" placeholder="HH:MM 或 HH.MM" required></label>
-            <label class="check"><input type="checkbox" name="enabled" ${slot.enabled ? 'checked' : ''}> 启用</label>
-            <div class="row">
-              <span class="pill">${boolText(slot.enabled)}</span>
-              <button type="submit">保存</button>
-              <button type="button" onclick="runSlot(${slot.id})">手动运行</button>
+        <section id="view-overview" class="view active" aria-labelledby="pageTitle">
+          <div class="hero-panel">
+            <div>
+              <span class="hero-kicker">AUTOMATION OVERVIEW</span>
+              <h2>每一轮数据，都按计划抵达。</h2>
+              <p>统一管理截图目录、分析模型、飞书目标与自动运行状态。</p>
             </div>
-          </form>
-        </div>
-      `).join('');
-    }
+            <button class="button primary" data-open="slotDialog">＋ 新建时段任务</button>
+          </div>
+          <div id="summaryCards" class="stats-grid skeleton-block"></div>
+          <div class="dashboard-grid">
+            <article class="panel">
+              <div class="panel-head"><div><span class="section-kicker">NEXT UP</span><h2>接下来运行</h2></div></div>
+              <div id="upcomingRuns" class="stack-list"></div>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><span class="section-kicker">LATEST ACTIVITY</span><h2>最近动态</h2></div></div>
+              <div id="latestActivity"></div>
+            </article>
+          </div>
+        </section>
 
-    function renderModels(models) {
-      $('models').innerHTML = models.map(model => `
-        <div class="item">
-          <div><strong>${escapeHtml(model.name)}</strong> <span class="pill">${boolText(model.enabled)}</span></div>
-          <div class="muted">${escapeHtml(model.base_url)} / ${escapeHtml(model.model)}</div>
-          <div class="muted">Key：${escapeHtml(model.api_key_display || model.api_key_env)}</div>
-          <div class="row"><button onclick="testModel(${model.id})">测试模型</button></div>
-        </div>
-      `).join('');
-    }
+        <section id="view-slots" class="view">
+          <div class="section-toolbar">
+            <div><p>每日多时间点调度，支持独立模型与发送目标。</p></div>
+            <button class="button primary" data-open="slotDialog">＋ 新建任务</button>
+          </div>
+          <div id="slotCards" class="card-grid"></div>
+        </section>
 
-    function renderFeishu(items) {
-      $('feishu').innerHTML = items.map(item => `
-        <div class="item">
-          <div><strong>${escapeHtml(item.name)}</strong> <span class="pill">${boolText(item.enabled)}</span></div>
-          <div class="muted">App ID：${escapeHtml(item.app_id_display || item.app_id_env)} / Secret：${escapeHtml(item.app_secret_display || item.app_secret_env)}</div>
-          <div class="muted">chat_id：${escapeHtml(item.chat_id)}</div>
-          <div class="row"><button onclick="testFeishu(${item.id})">测试发送</button></div>
-        </div>
-      `).join('');
-    }
+        <section id="view-models" class="view">
+          <div class="section-toolbar">
+            <div><p>全局默认模型可被具体时段覆盖，图片能力必须通过测试。</p></div>
+            <button class="button primary" data-open="modelDialog">＋ 添加模型</button>
+          </div>
+          <div id="modelCards" class="card-grid"></div>
+        </section>
 
-    function renderReportLinks(slots) {
-      $('reportLinks').innerHTML = slots.map(slot => {
-        const base = `/reports/${encodeURIComponent(slot.name)}/latest`;
-        return `
-          <div class="item">
-            <strong>${escapeHtml(slot.name)}</strong>
-            <div class="row">
-              <a href="${base}/拼多多商品推广深度分析报告.html" target="_blank">深度报告</a>
-              <a href="${base}/拼多多商品推广总结报告.html" target="_blank">总结报告</a>
+        <section id="view-feishu" class="view">
+          <div class="section-toolbar">
+            <div><p>一个应用机器人可服务多个群，时段任务按需勾选。</p></div>
+            <div class="button-group">
+              <button class="button secondary" data-open="botDialog">＋ 添加机器人</button>
+              <button class="button primary" data-open="chatDialog">＋ 添加群</button>
             </div>
           </div>
-        `;
-      }).join('');
-    }
+          <div class="dashboard-grid">
+            <article class="panel"><div class="panel-head"><div><span class="section-kicker">BOTS</span><h2>应用机器人</h2></div></div><div id="botCards" class="stack-list"></div></article>
+            <article class="panel"><div class="panel-head"><div><span class="section-kicker">CHATS</span><h2>发送群</h2></div></div><div id="chatCards" class="stack-list"></div></article>
+          </div>
+        </section>
 
-    function renderRuns(runs) {
-      $('runs').innerHTML = `
-        <table>
-          <thead><tr><th>ID</th><th>时段</th><th>状态</th><th>开始</th><th>结束</th><th>消息</th></tr></thead>
-          <tbody>${runs.map(run => `
-            <tr>
-              <td>${run.id}</td>
-              <td>${escapeHtml(run.slot_name)}</td>
-              <td><span class="status ${escapeHtml(run.status)}">${escapeHtml(run.status)}</span></td>
-              <td>${escapeHtml(run.started_at)}</td>
-              <td>${escapeHtml(run.finished_at || '-')}</td>
-              <td>${escapeHtml(run.message || '')}</td>
-            </tr>
-          `).join('')}</tbody>
-        </table>
-      `;
-    }
+        <section id="view-runs" class="view">
+          <div class="section-toolbar"><div><p>查看触发来源、计划时间、执行耗时与错误详情。</p></div></div>
+          <div class="panel table-panel"><div class="table-scroll"><table><thead><tr><th>ID</th><th>时段</th><th>触发方式</th><th>状态</th><th>开始时间</th><th>耗时</th><th>操作</th></tr></thead><tbody id="runsBody"></tbody></table></div></div>
+        </section>
+      </main>
+    </div>
+  </div>
 
-    async function runSlot(id) {
-      await request(`/api/slots/${id}/run`, {method: 'POST'});
-      showNotice('已加入后台运行队列。请稍后刷新运行记录。', 'success');
-      setTimeout(loadAll, 1500);
-    }
+  <dialog id="slotDialog" class="modal">
+    <form id="slotForm" method="dialog">
+      <div class="modal-head"><div><span class="section-kicker">SCHEDULE</span><h2 id="slotDialogTitle">新建时段任务</h2></div><button type="button" class="icon-btn" data-close aria-label="关闭">×</button></div>
+      <input type="hidden" name="id">
+      <div class="form-grid">
+        <label><span>任务名称</span><input name="name" placeholder="例如：上午场" required></label>
+        <label class="span-2"><span>截图文件夹</span><div class="input-action"><input name="folder_path" placeholder="请选择或输入文件夹路径"><button type="button" id="pickFolderBtn" class="button secondary">浏览</button></div><small id="folderInspect" class="field-hint">选择后将自动检查截图完整性</small></label>
+        <fieldset class="span-2"><legend>每日运行时间</legend><div id="timeList" class="time-list"></div><button type="button" id="addTimeBtn" class="text-button">＋ 添加时间点</button></fieldset>
+        <label><span>分析模型</span><select name="model_profile_id" id="slotModelSelect"><option value="">使用全局默认模型</option></select></label>
+        <label class="switch-label"><span>启用任务</span><input type="checkbox" name="enabled" checked><i></i></label>
+        <fieldset class="span-2"><legend>飞书发送群</legend><div id="slotChatOptions" class="check-grid"></div></fieldset>
+      </div>
+      <div class="form-error" data-error></div>
+      <div class="modal-actions"><button type="button" data-close class="button secondary">取消</button><button type="submit" value="default" class="button primary">保存任务</button></div>
+    </form>
+  </dialog>
 
-    async function saveSlot(event, id) {
-      event.preventDefault();
-      const fd = new FormData(event.target);
-      try {
-        await request(`/api/slots/${id}`, {method: 'PATCH', body: JSON.stringify({
-          name: fd.get('name'),
-          folder_path: fd.get('folder_path'),
-          run_time: fd.get('run_time'),
-          enabled: fd.get('enabled') === 'on'
-        })});
-        showNotice('时段配置已保存，调度时间已刷新。', 'success');
-        await loadAll();
-      } catch (err) {
-        showNotice('保存失败：' + err.message, 'error');
-      }
-    }
+  <dialog id="modelDialog" class="modal">
+    <form id="modelForm" method="dialog">
+      <div class="modal-head"><div><span class="section-kicker">MODEL PROFILE</span><h2 id="modelDialogTitle">添加模型</h2></div><button type="button" class="icon-btn" data-close aria-label="关闭">×</button></div>
+      <input type="hidden" name="id">
+      <div class="form-grid">
+        <label><span>配置名称</span><input name="name" required></label>
+        <label><span>服务商预设</span><select name="provider" id="providerSelect"></select></label>
+        <label class="span-2"><span>Base URL</span><input name="base_url" required></label>
+        <label><span>模型名称</span><input name="model" list="remoteModels" required><datalist id="remoteModels"></datalist></label>
+        <label><span>超时（秒）</span><input type="number" name="timeout_seconds" min="5" max="600" value="120" required></label>
+        <label class="span-2"><span>API Key 环境变量名或直接值</span><input name="api_key_env" autocomplete="off" required></label>
+        <label class="switch-label"><span>配置可用</span><input type="checkbox" name="enabled" checked><i></i></label>
+        <label class="switch-label"><span>设为全局默认</span><input type="checkbox" name="is_default"><i></i></label>
+      </div>
+      <div class="form-error" data-error></div>
+      <div class="modal-actions"><button type="button" data-close class="button secondary">取消</button><button type="submit" value="default" class="button primary">保存模型</button></div>
+    </form>
+  </dialog>
 
-    async function testFeishu(id) {
-      await request(`/api/feishu-targets/${id}/test`, {method: 'POST'});
-      showNotice('飞书测试消息已发送。', 'success');
-    }
+  <dialog id="botDialog" class="modal compact">
+    <form id="botForm" method="dialog">
+      <div class="modal-head"><div><span class="section-kicker">FEISHU BOT</span><h2 id="botDialogTitle">添加机器人</h2></div><button type="button" class="icon-btn" data-close aria-label="关闭">×</button></div>
+      <input type="hidden" name="id">
+      <div class="form-grid one"><label><span>机器人名称</span><input name="name" required></label><label><span>App ID 环境变量名或直接值</span><input name="app_id_env" required></label><label><span>App Secret 环境变量名或直接值</span><input name="app_secret_env" autocomplete="off" required></label><label class="switch-label"><span>启用机器人</span><input type="checkbox" name="enabled" checked><i></i></label></div>
+      <div class="form-error" data-error></div><div class="modal-actions"><button type="button" data-close class="button secondary">取消</button><button type="submit" value="default" class="button primary">保存机器人</button></div>
+    </form>
+  </dialog>
 
-    async function testModel(id) {
-      const result = await request(`/api/model-profiles/${id}/test`, {method: 'POST'});
-      const textOk = result.text && result.text.ok ? '文本接口：通过' : '文本接口：失败';
-      const visionOk = result.vision && result.vision.ok ? '图片输入：通过' : `图片输入：失败\n${result.vision ? result.vision.error : ''}`;
-      showNotice(`${textOk}；${visionOk}`, result.vision && result.vision.ok ? 'success' : 'error');
-    }
+  <dialog id="chatDialog" class="modal compact">
+    <form id="chatForm" method="dialog">
+      <div class="modal-head"><div><span class="section-kicker">FEISHU CHAT</span><h2 id="chatDialogTitle">添加发送群</h2></div><button type="button" class="icon-btn" data-close aria-label="关闭">×</button></div>
+      <input type="hidden" name="id">
+      <div class="form-grid one"><label><span>所属机器人</span><select name="bot_id" id="chatBotSelect" required></select></label><label><span>群名称</span><input name="name" required></label><label><span>群 chat_id</span><input name="chat_id" required></label><label class="switch-label"><span>启用发送群</span><input type="checkbox" name="enabled" checked><i></i></label></div>
+      <div class="form-error" data-error></div><div class="modal-actions"><button type="button" data-close class="button secondary">取消</button><button type="submit" value="default" class="button primary">保存发送群</button></div>
+    </form>
+  </dialog>
 
-    $('slotForm').addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const fd = new FormData(event.target);
-      try {
-        await request('/api/slots', {method: 'POST', body: JSON.stringify({
-          name: fd.get('name'),
-          folder_path: fd.get('folder_path') || null,
-          run_time: fd.get('run_time'),
-          enabled: fd.get('enabled') === 'on'
-        })});
-        event.target.reset();
-        showNotice('新增时段成功，文件夹已准备好。', 'success');
-        await loadAll();
-      } catch (err) {
-        showNotice('新增失败：' + err.message, 'error');
-      }
-    });
+  <dialog id="runDialog" class="modal wide">
+    <div class="modal-head"><div><span class="section-kicker">RUN DETAILS</span><h2 id="runDialogTitle">运行详情</h2></div><button class="icon-btn" onclick="this.closest('dialog').close()">×</button></div>
+    <div id="runDetail"></div>
+  </dialog>
 
-    $('modelForm').addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const fd = new FormData(event.target);
-      try {
-        await request('/api/model-profiles', {method: 'POST', body: JSON.stringify({
-        name: fd.get('name'),
-        base_url: fd.get('base_url'),
-        model: fd.get('model'),
-        api_key_env: fd.get('api_key_env'),
-        timeout_seconds: Number(fd.get('timeout_seconds') || 120),
-        enabled: fd.get('enabled') === 'on'
-        })});
-        showNotice('模型配置已保存。', 'success');
-        await loadAll();
-      } catch (err) {
-        showNotice('模型保存失败：' + err.message, 'error');
-      }
-    });
-
-    $('feishuForm').addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const fd = new FormData(event.target);
-      try {
-        await request('/api/feishu-targets', {method: 'POST', body: JSON.stringify({
-        name: fd.get('name'),
-        app_id_env: fd.get('app_id_env'),
-        app_secret_env: fd.get('app_secret_env'),
-        chat_id: fd.get('chat_id'),
-        enabled: fd.get('enabled') === 'on'
-        })});
-        showNotice('飞书配置已保存。', 'success');
-        await loadAll();
-      } catch (err) {
-        showNotice('飞书保存失败：' + err.message, 'error');
-      }
-    });
-
-    $('refreshBtn').addEventListener('click', loadAll);
-    loadAll().catch(err => {
-      $('health').textContent = '加载失败：' + err.message;
-    });
-  </script>
+  <script src="/static/app.js" defer></script>
 </body>
 </html>

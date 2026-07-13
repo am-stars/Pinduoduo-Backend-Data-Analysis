@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.0.0 - 2026-07-13
+
+- Redesigned the local dashboard with overview, schedule, model, Feishu, and run-history workspaces.
+- Added Windows native folder selection, folder readability/writability checks, and screenshot-group completeness inspection.
+- Added multiple daily run times per slot, next-run summaries, startup catch-up for the latest missed run, and duplicate-run protection.
+- Added versioned SQLite migrations that preserve existing slots, model profiles, Feishu targets, reports, and run history.
+- Added global default models with per-slot overrides, provider presets, remote `/models` discovery, and timed text/vision tests.
+- Split Feishu configuration into reusable application bots and chat groups, with per-slot multi-target routing.
+- Reused each bot's token and uploaded report files across its groups, while continuing after individual send failures.
+- Added run trigger, planned time, duration, artifact, snapshot, and log-detail views.
+- Added responsive layouts, accessible focus states, reduced-motion support, loading states, dialogs, notices, and mobile navigation.
+- Expanded the automated test suite to cover migrations, multi-time scheduling, folder inspection, catch-up behavior, multi-chat delivery, and concurrency guards.
+- Updated the Windows project switch messages for a consistent English launcher experience.
+
 ## 1.0.0 - 2026-07-01
 
 - Added a local FastAPI web app for multi-slot Pinduoduo screenshot analysis.
@@ -11,4 +25,3 @@
 - Added editable slot management UI with folder creation and run-time updates.
 - Added project launcher switch for start/stop from a double-clickable file.
 - Added unit tests for snapshot detection, metric analysis, and app smoke checks.
-

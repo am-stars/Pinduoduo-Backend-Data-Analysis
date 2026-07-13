@@ -128,6 +128,20 @@ class OpenAICompatibleVisionClient:
             raise ModelClientError(f"模型接口失败：HTTP {response.status_code} {response.text[:500]}")
         return response.json()
 
+    def list_models(self) -> list[str]:
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        with httpx.Client(timeout=min(self.timeout, 30)) as client:
+            response = client.get(f"{self.base_url}/models", headers=headers)
+        if response.status_code >= 400:
+            raise ModelClientError(f"获取模型列表失败：HTTP {response.status_code} {response.text[:500]}")
+        body = response.json()
+        items = body.get("data") if isinstance(body, dict) else None
+        if not isinstance(items, list):
+            raise ModelClientError("模型列表响应缺少 data 数组")
+        return sorted(
+            {str(item["id"]) for item in items if isinstance(item, dict) and item.get("id")}
+        )
+
     def test_text(self) -> dict[str, Any]:
         body = self._post_chat_completion(
             [{"role": "user", "content": "请只回复 OK，用于连通性测试。"}],

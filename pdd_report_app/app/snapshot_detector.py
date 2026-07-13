@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -137,6 +138,61 @@ def latest_complete_group(folder: Path) -> SnapshotGroup | None:
     return groups[-1] if groups else None
 
 
+def inspect_snapshot_folder(folder: Path) -> dict:
+    result = {
+        "path": str(folder),
+        "exists": folder.exists(),
+        "is_directory": folder.is_dir(),
+        "readable": False,
+        "writable": False,
+        "image_count": 0,
+        "recognized_count": 0,
+        "complete": False,
+        "latest_group_key": None,
+        "latest_captured_at": None,
+        "missing": [],
+    }
+    if not folder.exists() or not folder.is_dir():
+        return result
+    try:
+        paths = list(folder.iterdir())
+    except OSError:
+        return result
+    result["readable"] = True
+    result["writable"] = os.access(folder, os.W_OK)
+    result["image_count"] = sum(
+        1 for path in paths if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
+    )
+    recognized = list(iter_snapshot_files(folder))
+    result["recognized_count"] = len(recognized)
+    groups = build_groups(folder)
+    if groups:
+        latest = groups[-1]
+        result.update(
+            complete=True,
+            latest_group_key=latest.group_key,
+            latest_captured_at=latest.captured_at.isoformat(timespec="seconds"),
+        )
+        return result
+
+    missing = ["商品概况", "推广数据", "商品明细0", "商品明细1"]
+    if recognized:
+        newest_key = max(group_key_for(item.captured_at) for item in recognized)
+        newest = [item for item in recognized if group_key_for(item.captured_at) == newest_key]
+        present = set()
+        for item in newest:
+            if item.page_type == "overview":
+                present.add("商品概况")
+            elif item.page_type == "promo":
+                present.add("推广数据")
+            elif item.page_type == "detail" and item.detail_index in {0, 1}:
+                present.add(f"商品明细{item.detail_index}")
+        missing = [name for name in missing if name not in present]
+        result["latest_group_key"] = newest_key
+    result["missing"] = missing
+    return result
+
+
 def find_baseline_group(archive_root: Path, slot_name: str, before: datetime) -> SnapshotGroup | None:
     slot_archive = archive_root / slot_name
     if not slot_archive.exists():
@@ -149,4 +205,3 @@ def find_baseline_group(archive_root: Path, slot_name: str, before: datetime) ->
                     candidates.append(group)
     candidates.sort(key=lambda group: group.captured_at)
     return candidates[-1] if candidates else None
-

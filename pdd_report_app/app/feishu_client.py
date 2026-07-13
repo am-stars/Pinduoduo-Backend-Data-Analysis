@@ -15,7 +15,7 @@ class FeishuError(RuntimeError):
 
 
 class FeishuClient:
-    def __init__(self, app_id: str, app_secret: str, chat_id: str) -> None:
+    def __init__(self, app_id: str, app_secret: str, chat_id: str | None = None) -> None:
         self.app_id = app_id
         self.app_secret = app_secret
         self.chat_id = chat_id
@@ -30,6 +30,21 @@ class FeishuClient:
         except RuntimeError as exc:
             raise FeishuError(str(exc)) from exc
         return cls(app_id=app_id, app_secret=app_secret, chat_id=str(target["chat_id"]))
+
+    @classmethod
+    def from_bot(cls, bot: dict[str, Any]) -> "FeishuClient":
+        try:
+            app_id = resolve_secret(str(bot["app_id_env"]), "飞书 App ID")
+            app_secret = resolve_secret(str(bot["app_secret_env"]), "飞书 App Secret")
+        except RuntimeError as exc:
+            raise FeishuError(str(exc)) from exc
+        return cls(app_id=app_id, app_secret=app_secret)
+
+    def _chat_id(self, chat_id: str | None) -> str:
+        value = chat_id or self.chat_id
+        if not value:
+            raise FeishuError("未指定飞书群 chat_id")
+        return value
 
     def token(self) -> str:
         if self._token:
@@ -63,10 +78,10 @@ class FeishuClient:
             raise FeishuError(f"上传飞书文件失败：{body}")
         return body["data"]["file_key"]
 
-    def send_text(self, text: str) -> dict[str, Any]:
+    def send_text(self, text: str, chat_id: str | None = None) -> dict[str, Any]:
         url = f"{self.base_url}/open-apis/im/v1/messages?receive_id_type=chat_id"
         payload = {
-            "receive_id": self.chat_id,
+            "receive_id": self._chat_id(chat_id),
             "msg_type": "text",
             "content": json.dumps({"text": text}, ensure_ascii=False),
         }
@@ -79,10 +94,10 @@ class FeishuClient:
             raise FeishuError(f"发送飞书消息失败：{body}")
         return body
 
-    def send_file(self, file_key: str) -> dict[str, Any]:
+    def send_file(self, file_key: str, chat_id: str | None = None) -> dict[str, Any]:
         url = f"{self.base_url}/open-apis/im/v1/messages?receive_id_type=chat_id"
         payload = {
-            "receive_id": self.chat_id,
+            "receive_id": self._chat_id(chat_id),
             "msg_type": "file",
             "content": json.dumps({"file_key": file_key}, ensure_ascii=False),
         }
