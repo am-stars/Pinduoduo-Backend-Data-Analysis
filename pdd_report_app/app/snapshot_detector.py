@@ -193,15 +193,23 @@ def inspect_snapshot_folder(folder: Path) -> dict:
     return result
 
 
-def find_baseline_group(archive_root: Path, slot_name: str, before: datetime) -> SnapshotGroup | None:
+def find_baseline_group(
+    archive_root: Path,
+    slot_name: str,
+    before: datetime,
+    source_folder: Path | None = None,
+) -> SnapshotGroup | None:
     slot_archive = archive_root / slot_name
-    if not slot_archive.exists():
-        return None
     candidates: list[SnapshotGroup] = []
-    for folder in slot_archive.rglob("*"):
-        if folder.is_dir():
-            for group in build_groups(folder):
-                if group.captured_at < before:
-                    candidates.append(group)
+    folders: list[Path] = []
+    if slot_archive.exists():
+        folders.append(slot_archive)
+        folders.extend(folder for folder in slot_archive.rglob("*") if folder.is_dir())
+    if source_folder is not None:
+        folders.append(source_folder)
+    for folder in folders:
+        for group in build_groups(folder):
+            if group.captured_at < before:
+                candidates.append(group)
     candidates.sort(key=lambda group: group.captured_at)
     return candidates[-1] if candidates else None

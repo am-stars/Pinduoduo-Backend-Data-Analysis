@@ -209,7 +209,12 @@ def run_slot(
         current_group = latest_complete_group(folder)
         if not current_group:
             raise RunError(f"未找到完整截图组：{folder}")
-        baseline_group = find_baseline_group(CONFIG.archive_dir, str(slot["name"]), current_group.captured_at)
+        baseline_group = find_baseline_group(
+            CONFIG.archive_dir,
+            str(slot["name"]),
+            current_group.captured_at,
+            source_folder=folder,
+        )
         db.execute(
             "UPDATE runs SET current_group_key=?, baseline_group_key=? WHERE id=?",
             (current_group.group_key, baseline_group.group_key if baseline_group else None, run_id),
@@ -229,7 +234,10 @@ def run_slot(
         _append_log(log_path, "渲染深度报告和总结报告。")
         artifacts = render_reports(slot, run_id, analysis, extraction_current, extraction_baseline)
         _record_artifacts(run_id, artifacts)
-        moved = _archive_group(str(slot["name"]), current_group)
+        moved: list[Path] = []
+        if baseline_group and baseline_group.folder.resolve() == folder.resolve():
+            moved.extend(_archive_group(str(slot["name"]), baseline_group))
+        moved.extend(_archive_group(str(slot["name"]), current_group))
         _append_log(log_path, "已归档当前截图：" + ", ".join(str(path) for path in moved))
         status = "success"
         message = "报告生成成功。"

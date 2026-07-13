@@ -2,7 +2,24 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.snapshot_detector import build_groups, classify_file, parse_capture_time
+from app.snapshot_detector import (
+    build_groups,
+    classify_file,
+    find_baseline_group,
+    latest_complete_group,
+    parse_capture_time,
+)
+
+
+def write_complete_group(folder: Path, timestamp: str) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in [
+        f"商品概况{timestamp}.jpeg",
+        f"商品明细0.{timestamp}.jpeg",
+        f"商品明细1.{timestamp}.jpeg",
+        f"推广数据{timestamp}.jpeg",
+    ]:
+        (folder / name).write_bytes(b"x")
 
 
 def test_classify_file_names() -> None:
@@ -30,3 +47,23 @@ def test_build_complete_group(tmp_path) -> None:
     assert groups[0].group_key == "2026-07-01_10-30"
     assert len(groups[0].files) == 4
 
+
+def test_baseline_uses_previous_group_from_source_folder(tmp_path) -> None:
+    source_folder = tmp_path / "10.30"
+    archive_root = tmp_path / "archive"
+    write_complete_group(source_folder, "2026-7-12-10-30-30")
+    write_complete_group(source_folder, "2026-7-13-10-30-32")
+    write_complete_group(archive_root / "10.30" / "2026-07-01" / "10-30", "2026-7-1-10-30-15")
+
+    current = latest_complete_group(source_folder)
+    assert current is not None
+    baseline = find_baseline_group(
+        archive_root,
+        "10.30",
+        current.captured_at,
+        source_folder=source_folder,
+    )
+
+    assert current.group_key == "2026-07-13_10-30"
+    assert baseline is not None
+    assert baseline.group_key == "2026-07-12_10-30"
