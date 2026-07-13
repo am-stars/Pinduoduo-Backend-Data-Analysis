@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 from app.snapshot_detector import (
     build_groups,
     classify_file,
-    find_baseline_group,
+    complete_group_for_date,
+    find_group_for_date,
     latest_complete_group,
     parse_capture_time,
 )
@@ -48,7 +50,18 @@ def test_build_complete_group(tmp_path) -> None:
     assert len(groups[0].files) == 4
 
 
-def test_baseline_uses_previous_group_from_source_folder(tmp_path) -> None:
+def test_group_selection_uses_requested_calendar_date(tmp_path) -> None:
+    source_folder = tmp_path / "10.30"
+    write_complete_group(source_folder, "2026-7-12-10-30-30")
+    write_complete_group(source_folder, "2026-7-13-10-30-32")
+
+    selected = complete_group_for_date(source_folder, date(2026, 7, 12))
+
+    assert selected is not None
+    assert selected.group_key == "2026-07-12_10-30"
+
+
+def test_baseline_uses_previous_calendar_day_from_source_folder(tmp_path) -> None:
     source_folder = tmp_path / "10.30"
     archive_root = tmp_path / "archive"
     write_complete_group(source_folder, "2026-7-12-10-30-30")
@@ -57,13 +70,46 @@ def test_baseline_uses_previous_group_from_source_folder(tmp_path) -> None:
 
     current = latest_complete_group(source_folder)
     assert current is not None
-    baseline = find_baseline_group(
+    baseline = find_group_for_date(
         archive_root,
         "10.30",
-        current.captured_at,
+        date(2026, 7, 12),
         source_folder=source_folder,
     )
 
     assert current.group_key == "2026-07-13_10-30"
     assert baseline is not None
     assert baseline.group_key == "2026-07-12_10-30"
+
+
+def test_baseline_does_not_fall_back_to_an_older_date(tmp_path) -> None:
+    source_folder = tmp_path / "10.30"
+    archive_root = tmp_path / "archive"
+    write_complete_group(source_folder, "2026-7-13-10-30-32")
+    write_complete_group(archive_root / "10.30" / "2026-07-01" / "10-30", "2026-7-1-10-30-15")
+
+    baseline = find_group_for_date(
+        archive_root,
+        "10.30",
+        date(2026, 7, 12),
+        source_folder=source_folder,
+    )
+
+    assert baseline is None
+
+
+def test_requested_day_can_be_loaded_from_archive(tmp_path) -> None:
+    source_folder = tmp_path / "10.30"
+    archive_root = tmp_path / "archive"
+    write_complete_group(source_folder, "2026-7-12-10-30-30")
+    write_complete_group(archive_root / "10.30" / "2026-07-13" / "10-30", "2026-7-13-10-30-32")
+
+    current = find_group_for_date(
+        archive_root,
+        "10.30",
+        date(2026, 7, 13),
+        source_folder=source_folder,
+    )
+
+    assert current is not None
+    assert current.group_key == "2026-07-13_10-30"

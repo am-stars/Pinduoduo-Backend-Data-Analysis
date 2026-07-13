@@ -2,7 +2,7 @@
 
 ## 2.1.2 - 2026-07-13
 
-- Fixed baseline selection to use the most recent earlier complete screenshot group from both the active slot folder and its archive.
+- Fixed daily comparison to require the run date and the immediately preceding calendar date, using complete screenshot groups from both the active slot folder and its archive.
 - Archived an active-folder baseline after successful analysis so stale screenshot groups cannot become the next current group.
 
 ## 2.1.1 - 2026-07-13

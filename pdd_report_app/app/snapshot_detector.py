@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Iterable
 
@@ -138,6 +138,11 @@ def latest_complete_group(folder: Path) -> SnapshotGroup | None:
     return groups[-1] if groups else None
 
 
+def complete_group_for_date(folder: Path, target_date: date) -> SnapshotGroup | None:
+    groups = [group for group in build_groups(folder) if group.captured_at.date() == target_date]
+    return groups[-1] if groups else None
+
+
 def inspect_snapshot_folder(folder: Path) -> dict:
     result = {
         "path": str(folder),
@@ -193,10 +198,10 @@ def inspect_snapshot_folder(folder: Path) -> dict:
     return result
 
 
-def find_baseline_group(
+def find_group_for_date(
     archive_root: Path,
     slot_name: str,
-    before: datetime,
+    target_date: date,
     source_folder: Path | None = None,
 ) -> SnapshotGroup | None:
     slot_archive = archive_root / slot_name
@@ -208,8 +213,8 @@ def find_baseline_group(
     if source_folder is not None:
         folders.append(source_folder)
     for folder in folders:
-        for group in build_groups(folder):
-            if group.captured_at < before:
-                candidates.append(group)
+        group = complete_group_for_date(folder, target_date)
+        if group is not None:
+            candidates.append(group)
     candidates.sort(key=lambda group: group.captured_at)
     return candidates[-1] if candidates else None
