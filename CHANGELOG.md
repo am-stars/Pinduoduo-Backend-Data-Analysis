@@ -1,8 +1,14 @@
 # Changelog
 
+## 2.1.3 - 2026-07-13
+
+- Required every report to compare the run date with the immediately preceding calendar date.
+- Loaded both dates from the active slot folder and archive, allowing a corrected report to reuse already archived screenshots.
+- Failed clearly when either date lacks a complete screenshot group instead of falling back to older data.
+
 ## 2.1.2 - 2026-07-13
 
-- Fixed daily comparison to require the run date and the immediately preceding calendar date, using complete screenshot groups from both the active slot folder and its archive.
+- Fixed baseline selection to use the most recent earlier complete screenshot group from both the active slot folder and its archive.
 - Archived an active-folder baseline after successful analysis so stale screenshot groups cannot become the next current group.
 
 ## 2.1.1 - 2026-07-13
