@@ -70,7 +70,7 @@
             </article>
           </div>
           <article class="panel storage-panel">
-            <div class="panel-head"><div><span class="section-kicker">STORAGE</span><h2>存储位置</h2></div><span class="badge success">数据与程序分离</span></div>
+            <div class="panel-head"><div><span class="section-kicker">STORAGE</span><h2>存储位置</h2></div><span class="badge success">业务数据随程序目录</span></div>
             <div id="storageLocations" class="storage-grid"></div>
           </article>
         </section>
@@ -119,7 +119,7 @@
       <input type="hidden" name="id">
       <div class="form-grid">
         <label><span>任务名称</span><input name="name" placeholder="例如：上午场" required></label>
-        <label class="span-2"><span>截图文件夹</span><div class="input-action"><input name="folder_path" placeholder="请选择或输入文件夹路径"><button type="button" id="pickFolderBtn" class="button secondary">浏览</button></div><small id="folderInspect" class="field-hint">选择后将自动检查截图完整性</small></label>
+        <label class="span-2"><span>截图文件夹（可选）</span><div class="input-action"><input name="folder_path" placeholder="留空将按任务名称自动创建"><button type="button" id="pickFolderBtn" class="button secondary">浏览</button></div><small id="folderInspect" class="field-hint">留空会自动创建截图、归档和报告目录；首次成功运行后会生成“往前截图”</small></label>
         <fieldset class="span-2"><legend>每日运行时间</legend><div id="timeList" class="time-list"></div><button type="button" id="addTimeBtn" class="text-button">＋ 添加时间点</button></fieldset>
         <label><span>分析模型</span><select name="model_profile_id" id="slotModelSelect"><option value="">使用全局默认模型</option></select></label>
         <label class="switch-label"><span>启用任务</span><input type="checkbox" name="enabled" checked><i></i></label>
@@ -174,7 +174,7 @@
   </dialog>
 
   <dialog id="setupDialog" class="modal setup-modal">
-    <div class="setup-hero"><span class="hero-kicker">WELCOME TO 2.1</span><h2>把历史数据，稳稳带到新应用。</h2><p>程序会将配置和报告复制到新的安全位置，旧目录不会被删除。</p></div>
+    <div class="setup-hero"><span class="hero-kicker">WELCOME TO 2.2</span><h2>把历史数据，稳稳带到新应用。</h2><p>程序会将配置和报告复制到新的安全位置，旧目录不会被删除。</p></div>
     <div class="setup-body">
       <div id="setupChoose">
         <label><span>旧项目目录</span><div class="input-action"><input id="legacyPath" value="D:\拼多多数据"><button id="inspectLegacyBtn" class="button secondary">检查</button></div></label>

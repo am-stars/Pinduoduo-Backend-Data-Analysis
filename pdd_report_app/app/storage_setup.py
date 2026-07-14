@@ -4,12 +4,14 @@ import json
 import os
 import shutil
 import sqlite3
+import sys
 import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from .config import CONFIG
+from .slot_storage import ensure_slot_structure, slot_paths
 
 
 PRIVATE_DIR = CONFIG.data_dir.parent
@@ -25,11 +27,42 @@ LOCATION_PATHS = {
 }
 
 
+def _migrate_documents_business_root_if_needed() -> None:
+    if not getattr(sys, "frozen", False) or os.environ.get("PDD_REPORT_ROOT"):
+        return
+    documents = Path(
+        os.environ.get("PDD_REPORT_DOCUMENTS_DIR", Path.home() / "Documents")
+    )
+    source = (documents / "拼多多分析数据").resolve()
+    target = CONFIG.root_dir.resolve()
+    if source == target or not source.is_dir() or target.exists():
+        return
+
+    staging = target.with_name(f".{target.name}.migrating")
+    if staging.exists():
+        raise OSError(f"业务数据迁移临时目录已存在：{staging}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target_created = False
+    try:
+        shutil.copytree(source, staging, copy_function=shutil.copy2)
+        staging.rename(target)
+        target_created = True
+        if CONFIG.database_path.exists():
+            _rewrite_database(CONFIG.database_path, source)
+    except Exception:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+        if target_created and target.exists():
+            shutil.rmtree(target, ignore_errors=True)
+        raise
+
+
 def initialize_storage() -> None:
+    _migrate_documents_business_root_if_needed()
     for path in (PRIVATE_DIR, CONFIG.data_dir, CONFIG.logs_dir, CONFIG.root_dir, CONFIG.archive_dir, CONFIG.reports_dir):
         path.mkdir(parents=True, exist_ok=True)
     for name in ("10.30", "16.00", "23.45"):
-        (CONFIG.root_dir / name).mkdir(parents=True, exist_ok=True)
+        ensure_slot_structure(slot_paths(name))
 
 
 def setup_required() -> bool:

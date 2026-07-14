@@ -3,6 +3,9 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
+import pytest
+
+from app.runner import RunError, _select_comparison_groups
 from app.snapshot_detector import (
     build_groups,
     classify_file,
@@ -113,3 +116,58 @@ def test_requested_day_can_be_loaded_from_archive(tmp_path) -> None:
 
     assert current is not None
     assert current.group_key == "2026-07-13_10-30"
+
+
+def test_comparison_falls_back_only_to_yesterday_when_today_is_not_ready(tmp_path) -> None:
+    source_folder = tmp_path / "10.30"
+    archive_root = tmp_path / "archive"
+    write_complete_group(source_folder, "2026-7-12-10-30-30")
+    write_complete_group(source_folder, "2026-7-13-10-30-32")
+
+    current, baseline, current_date, baseline_date, used_fallback = _select_comparison_groups(
+        archive_root,
+        "10.30",
+        date(2026, 7, 14),
+        source_folder,
+    )
+
+    assert current.group_key == "2026-07-13_10-30"
+    assert baseline.group_key == "2026-07-12_10-30"
+    assert current_date == date(2026, 7, 13)
+    assert baseline_date == date(2026, 7, 12)
+    assert used_fallback is True
+
+
+def test_comparison_prefers_today_and_yesterday_when_both_exist(tmp_path) -> None:
+    source_folder = tmp_path / "10.30"
+    archive_root = tmp_path / "archive"
+    write_complete_group(source_folder, "2026-7-13-10-30-30")
+    write_complete_group(source_folder, "2026-7-14-10-30-32")
+
+    current, baseline, current_date, baseline_date, used_fallback = _select_comparison_groups(
+        archive_root,
+        "10.30",
+        date(2026, 7, 14),
+        source_folder,
+    )
+
+    assert current.group_key == "2026-07-14_10-30"
+    assert baseline.group_key == "2026-07-13_10-30"
+    assert current_date == date(2026, 7, 14)
+    assert baseline_date == date(2026, 7, 13)
+    assert used_fallback is False
+
+
+def test_comparison_never_falls_back_more_than_one_day(tmp_path) -> None:
+    source_folder = tmp_path / "10.30"
+    archive_root = tmp_path / "archive"
+    write_complete_group(source_folder, "2026-7-1-10-30-30")
+    write_complete_group(source_folder, "2026-7-2-10-30-32")
+
+    with pytest.raises(RunError, match="允许日期：2026-07-14、2026-07-13"):
+        _select_comparison_groups(
+            archive_root,
+            "10.30",
+            date(2026, 7, 14),
+            source_folder,
+        )

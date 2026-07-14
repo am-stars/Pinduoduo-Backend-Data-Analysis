@@ -158,7 +158,7 @@ function openSlot(slot = null) {
     slot.run_times.forEach(addTime);
     slot.feishu_chat_ids.forEach(id => { const input = form.querySelector(`[name="feishu_chat_ids"][value="${id}"]`); if (input) input.checked = true; });
     inspectFolder(slot.folder_path);
-  } else { field(form, "enabled").checked = true; field(form, "feishu_message_template").value = DEFAULT_FEISHU_MESSAGE_TEMPLATE; addTime("09:00"); $("folderInspect").textContent = "选择后将自动检查截图完整性"; }
+  } else { field(form, "enabled").checked = true; field(form, "feishu_message_template").value = DEFAULT_FEISHU_MESSAGE_TEMPLATE; addTime("09:00"); $("folderInspect").textContent = "留空会自动创建截图、归档和报告目录；首次成功运行后会生成“往前截图”"; }
   updateFeishuMessagePreview();
   $("slotDialog").showModal();
 }
@@ -198,7 +198,7 @@ function applyPreset(preset) {
 
 async function inspectFolder(path) {
   const hint = $("folderInspect");
-  if (!path) { hint.textContent = "请选择文件夹"; hint.className = "field-hint"; return; }
+  if (!path) { hint.textContent = "留空会自动创建截图、归档和报告目录；首次成功运行后会生成“往前截图”"; hint.className = "field-hint"; return; }
   hint.textContent = "正在检查目录..."; hint.className = "field-hint";
   try {
     const info = await request(`/api/folders/inspect?path=${encodeURIComponent(path)}`);

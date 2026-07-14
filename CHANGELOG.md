@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.0 - 2026-07-14
+
+- Added centralized slot storage management that creates screenshot, archive, report, and latest-report directories when a task is created.
+- Added safe managed-folder renames with path-conflict detection, rollback, and synchronized artifact, snapshot, and manifest paths while preserving custom screenshot locations.
+- Added a `往前截图` mirror after successful report generation and archiving; it atomically keeps the actual previous-day baseline while preserving user notes and unrelated files.
+- Combined baseline-mirror and Feishu delivery problems into `success_with_warning` runs without invalidating generated reports or archive history.
+- Kept comparison selection limited to the run date and immediately preceding date, with at most a one-day current-date fallback.
+- Moved frozen-app business storage beside `PDDReportApp.exe` and added a non-destructive migration from the former Documents location with database path rewriting and rollback.
+- Expanded automated coverage for storage creation, renames, conflicts, migration, baseline mirroring, warning aggregation, date selection, and Windows frozen-app startup.
+
 ## 2.1.3 - 2026-07-13
 
 - Required every report to compare the run date with the immediately preceding calendar date.

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import re
 import sqlite3
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
@@ -32,6 +31,19 @@ from .schemas import (
 )
 from .services import feishu_test_send, model_test_connectivity
 from .snapshot_detector import inspect_snapshot_folder
+from .slot_storage import (
+    SlotStorageConflict,
+    SlotStorageError,
+    StorageMutation,
+    ensure_slot_structure,
+    find_slot_path_conflict,
+    is_managed_screenshot_path,
+    move_slot_structure,
+    path_key,
+    rewrite_manifest_paths,
+    rewrite_path_prefix,
+    slot_paths,
+)
 from .storage_setup import (
     MIGRATION, complete_setup, initialize_storage, inspect_legacy, open_location,
     setup_required, start_migration, storage_status,
@@ -159,19 +171,6 @@ def desktop_exit(request: Request) -> dict:
     return {"exiting": exit_app()}
 
 
-def _resolve_slot_folder(name: str, folder_path: str | None) -> str:
-    raw = (folder_path or "").strip()
-    safe_name = re.sub(r'[<>:"/\\|?*]+', "_", name).strip(" .") or "slot"
-    path = Path(raw) if raw else CONFIG.root_dir / safe_name
-    if not path.is_absolute():
-        path = CONFIG.root_dir / path
-    try:
-        path.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        raise HTTPException(400, f"无法创建文件夹：{path}。请检查路径和访问权限。") from exc
-    return str(path.resolve())
-
-
 def _validate_model(model_id: int | None) -> None:
     if model_id is not None and not db.fetch_one(
         "SELECT id FROM model_profiles WHERE id=? AND enabled=1", (model_id,)
@@ -188,21 +187,88 @@ def _validate_chat_ids(chat_ids: list[int]) -> None:
         raise HTTPException(400, "包含不存在的飞书群")
 
 
-def _sync_slot_relations(slot_id: int, run_times: list[str] | None, chat_ids: list[int] | None) -> None:
+def _sync_slot_relations(
+    slot_id: int,
+    run_times: list[str] | None,
+    chat_ids: list[int] | None,
+    conn: sqlite3.Connection | None = None,
+) -> None:
+    def execute(query: str, params: tuple = ()) -> None:
+        if conn is None:
+            db.execute(query, params)
+        else:
+            conn.execute(query, params)
+
     if run_times is not None:
-        db.execute("DELETE FROM slot_schedules WHERE slot_id=?", (slot_id,))
+        execute("DELETE FROM slot_schedules WHERE slot_id=?", (slot_id,))
         for run_time in run_times:
-            db.execute(
+            execute(
                 "INSERT INTO slot_schedules (slot_id, run_time, created_at) VALUES (?, ?, ?)",
                 (slot_id, run_time, db.now_iso()),
             )
-        db.execute("UPDATE slots SET run_time=? WHERE id=?", (run_times[0], slot_id))
+        execute("UPDATE slots SET run_time=? WHERE id=?", (run_times[0], slot_id))
     if chat_ids is not None:
-        db.execute("DELETE FROM slot_feishu_chats WHERE slot_id=?", (slot_id,))
+        execute("DELETE FROM slot_feishu_chats WHERE slot_id=?", (slot_id,))
         for chat_id in sorted(set(chat_ids)):
-            db.execute(
+            execute(
                 "INSERT INTO slot_feishu_chats (slot_id, chat_id) VALUES (?, ?)",
                 (slot_id, chat_id),
+            )
+
+
+def _validate_slot_storage(paths, exclude_slot_id: int | None = None) -> None:
+    conflict = find_slot_path_conflict(
+        paths,
+        db.fetch_all("SELECT id, name, folder_path FROM slots"),
+        exclude_slot_id=exclude_slot_id,
+    )
+    if conflict:
+        slot, path = conflict
+        raise HTTPException(409, f"目录已被任务“{slot['name']}”占用：{path}")
+
+
+def _rollback_storage(mutation: StorageMutation | None) -> None:
+    if mutation is None:
+        return
+    try:
+        mutation.rollback()
+    except SlotStorageError as exc:
+        raise HTTPException(500, f"任务保存失败，且目录回滚不完整：{exc}") from exc
+
+
+def _rewrite_slot_history_paths(
+    conn: sqlite3.Connection,
+    slot_id: int,
+    replacements: list[tuple[Path, Path]],
+) -> None:
+    if not replacements:
+        return
+    artifacts = conn.execute(
+        """
+        SELECT a.id, a.path FROM artifacts a
+        JOIN runs r ON r.id=a.run_id WHERE r.slot_id=?
+        """,
+        (slot_id,),
+    ).fetchall()
+    for artifact in artifacts:
+        updated = rewrite_path_prefix(str(artifact["path"]), replacements)
+        if updated != artifact["path"]:
+            conn.execute("UPDATE artifacts SET path=? WHERE id=?", (updated, artifact["id"]))
+
+    snapshots = conn.execute(
+        """
+        SELECT s.id, s.folder_path, s.file_manifest_json FROM snapshots s
+        JOIN runs r ON r.id=s.run_id WHERE r.slot_id=?
+        """,
+        (slot_id,),
+    ).fetchall()
+    for snapshot in snapshots:
+        folder_path = rewrite_path_prefix(str(snapshot["folder_path"]), replacements)
+        manifest = rewrite_manifest_paths(str(snapshot["file_manifest_json"]), replacements)
+        if folder_path != snapshot["folder_path"] or manifest != snapshot["file_manifest_json"]:
+            conn.execute(
+                "UPDATE snapshots SET folder_path=?, file_manifest_json=? WHERE id=?",
+                (folder_path, manifest, snapshot["id"]),
             )
 
 
@@ -245,23 +311,42 @@ def create_slot(slot: SlotIn) -> dict:
         raise HTTPException(400, "时段名称不能为空")
     _validate_model(slot.model_profile_id)
     _validate_chat_ids(slot.feishu_chat_ids)
-    folder_path = _resolve_slot_folder(name, slot.folder_path)
+    try:
+        paths = slot_paths(name, slot.folder_path)
+        _validate_slot_storage(paths)
+        mutation = ensure_slot_structure(paths)
+    except SlotStorageConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (OSError, SlotStorageError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
     timestamp = db.now_iso()
     try:
-        slot_id = db.insert_and_get_id(
-            """
-            INSERT INTO slots
-              (name, folder_path, run_time, enabled, model_profile_id, feishu_message_template, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                name, folder_path, slot.run_times[0], int(slot.enabled), slot.model_profile_id,
-                slot.feishu_message_template, timestamp, timestamp,
-            ),
-        )
+        with db.connect() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO slots
+                  (name, folder_path, run_time, enabled, model_profile_id, feishu_message_template, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    name, str(paths.screenshots), slot.run_times[0], int(slot.enabled),
+                    slot.model_profile_id, slot.feishu_message_template, timestamp, timestamp,
+                ),
+            )
+            slot_id = int(cursor.lastrowid)
+            _sync_slot_relations(
+                slot_id,
+                slot.run_times,
+                slot.feishu_chat_ids,
+                conn=conn,
+            )
     except sqlite3.IntegrityError as exc:
+        _rollback_storage(mutation)
         raise HTTPException(400, f"时段名称已存在：{name}") from exc
-    _sync_slot_relations(slot_id, slot.run_times, slot.feishu_chat_ids)
+    except Exception:
+        _rollback_storage(mutation)
+        raise
     scheduler_service.refresh()
     return _serialize_slot(db.fetch_one("SELECT * FROM slots WHERE id=?", (slot_id,)))
 
@@ -283,20 +368,72 @@ def update_slot(slot_id: int, patch: SlotPatch) -> dict:
         data["name"] = str(data["name"] or "").strip()
         if not data["name"]:
             raise HTTPException(400, "时段名称不能为空")
-    if "folder_path" in data:
-        data["folder_path"] = _resolve_slot_folder(str(data.get("name") or current["name"]), data["folder_path"])
+
+    old_name = str(current["name"])
+    new_name = str(data.get("name") or old_name)
+    name_changed = new_name != old_name
+    folder_supplied = "folder_path" in data
+    try:
+        old_paths = slot_paths(old_name, str(current["folder_path"]))
+        old_screenshot_is_managed = is_managed_screenshot_path(old_name, str(current["folder_path"]))
+        desired_folder = data.get("folder_path") if folder_supplied else current["folder_path"]
+        if name_changed and old_screenshot_is_managed:
+            supplied_is_old_path = folder_supplied and desired_folder and (
+                path_key(slot_paths(old_name, desired_folder).screenshots)
+                == path_key(old_paths.screenshots)
+            )
+            if not folder_supplied or not desired_folder or supplied_is_old_path:
+                desired_folder = None
+        new_paths = slot_paths(new_name, desired_folder)
+        move_screenshots = name_changed and old_screenshot_is_managed and (
+            path_key(new_paths.screenshots) == path_key(slot_paths(new_name).screenshots)
+        )
+        _validate_slot_storage(new_paths, exclude_slot_id=slot_id)
+        if name_changed:
+            mutation = move_slot_structure(old_paths, new_paths, move_screenshots)
+        elif folder_supplied:
+            mutation = ensure_slot_structure(new_paths)
+        else:
+            mutation = None
+    except SlotStorageConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (OSError, SlotStorageError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    if name_changed or folder_supplied:
+        data["folder_path"] = str(new_paths.screenshots)
+
     fields, params = [], []
     for key, value in data.items():
         fields.append(f"{key}=?")
         params.append(int(value) if key == "enabled" else value)
-    if fields:
-        fields.append("updated_at=?")
-        params.extend([db.now_iso(), slot_id])
-        try:
-            db.execute(f"UPDATE slots SET {', '.join(fields)} WHERE id=?", tuple(params))
-        except sqlite3.IntegrityError as exc:
-            raise HTTPException(400, "时段名称已存在") from exc
-    _sync_slot_relations(slot_id, run_times, chat_ids)
+    replacements: list[tuple[Path, Path]] = []
+    if name_changed:
+        replacements = [
+            (old_paths.archive, new_paths.archive),
+            (old_paths.reports, new_paths.reports),
+        ]
+        if move_screenshots:
+            replacements.insert(0, (old_paths.screenshots, new_paths.screenshots))
+        replacements = [
+            (source, target)
+            for source, target in replacements
+            if path_key(source) != path_key(target)
+        ]
+    try:
+        with db.connect() as conn:
+            if fields:
+                fields.append("updated_at=?")
+                params.extend([db.now_iso(), slot_id])
+                conn.execute(f"UPDATE slots SET {', '.join(fields)} WHERE id=?", tuple(params))
+            _sync_slot_relations(slot_id, run_times, chat_ids, conn=conn)
+            _rewrite_slot_history_paths(conn, slot_id, replacements)
+    except sqlite3.IntegrityError as exc:
+        _rollback_storage(mutation)
+        raise HTTPException(400, "时段名称已存在") from exc
+    except Exception:
+        _rollback_storage(mutation)
+        raise
     scheduler_service.refresh()
     return _serialize_slot(db.fetch_one("SELECT * FROM slots WHERE id=?", (slot_id,)))
 

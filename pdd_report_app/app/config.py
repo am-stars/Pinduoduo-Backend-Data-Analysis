@@ -22,8 +22,11 @@ def load_config() -> AppConfig:
     app_dir = Path(__file__).resolve().parent
     project_dir = app_dir.parent
     frozen = bool(getattr(sys, "frozen", False))
-    documents = Path(os.environ.get("PDD_REPORT_DOCUMENTS_DIR", Path.home() / "Documents"))
-    default_root = documents / "拼多多分析数据" if frozen else project_dir.parent
+    default_root = (
+        Path(sys.executable).resolve().parent / "拼多多分析数据"
+        if frozen
+        else project_dir.parent
+    )
     root_dir = Path(os.environ.get("PDD_REPORT_ROOT", default_root)).resolve()
     local_appdata = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
     default_data = local_appdata / "PDDReportApp" / "data" if frozen else project_dir / "data"

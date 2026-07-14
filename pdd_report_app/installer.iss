@@ -1,6 +1,6 @@
 #define AppName "拼多多商品推广分析"
 #ifndef AppVersion
-#define AppVersion "2.1.3"
+#define AppVersion "2.2.0"
 #endif
 #define AppExeName "PDDReportApp.exe"
 

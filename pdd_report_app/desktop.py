@@ -16,13 +16,8 @@ from pathlib import Path
 APP_NAME = "PDDReportApp"
 
 
-def _documents() -> Path:
-    return Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Documents"
-
-
 PRIVATE_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / APP_NAME
 os.environ.setdefault("PDD_REPORT_DESKTOP", "1")
-os.environ.setdefault("PDD_REPORT_ROOT", str(_documents() / "拼多多分析数据"))
 os.environ.setdefault("PDD_REPORT_DATA_DIR", str(PRIVATE_DIR / "data"))
 os.environ.setdefault("PDD_REPORT_LOGS_DIR", str(PRIVATE_DIR / "logs"))
 

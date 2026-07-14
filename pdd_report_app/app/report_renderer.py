@@ -9,6 +9,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from .analysis_engine import fmt_money, fmt_num, fmt_pct
 from .config import CONFIG
+from .slot_storage import slot_paths
 
 
 REPORT_DEEP_NAME = "拼多多商品推广深度分析报告.html"
@@ -30,8 +31,9 @@ def render_reports(slot: dict, run_id: int, analysis: dict[str, Any], extraction
     slot_name = str(slot["name"])
     captured = analysis["current"].get("captured_at") or "unknown"
     safe_date = str(captured).split(" ")[0].replace(":", "-")
-    latest_dir = CONFIG.reports_dir / slot_name / "latest"
-    history_dir = CONFIG.reports_dir / slot_name / safe_date
+    paths = slot_paths(slot_name, slot.get("folder_path"))
+    latest_dir = paths.reports_latest
+    history_dir = paths.reports / safe_date
     latest_dir.mkdir(parents=True, exist_ok=True)
     history_dir.mkdir(parents=True, exist_ok=True)
 
@@ -69,4 +71,3 @@ def render_reports(slot: dict, run_id: int, analysis: dict[str, Any], extraction
         "summary_history": summary_history,
         "metrics": history_dir / "metrics.json",
     }
-

@@ -17,4 +17,5 @@ def test_health_and_index() -> None:
     index = client.get("/")
     assert index.status_code == 200
     assert "拼多多商品推广自动分析" in index.text
-
+    assert "往前截图" in index.text
+    assert "业务数据随程序目录" in index.text
